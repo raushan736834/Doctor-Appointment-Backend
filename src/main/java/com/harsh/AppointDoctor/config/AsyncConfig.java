@@ -17,6 +17,9 @@ public class AsyncConfig implements AsyncConfigurer {
         ThreadPoolTaskExecutor exec = new ThreadPoolTaskExecutor();
         exec.setCorePoolSize(5);
         exec.setMaxPoolSize(20);
+        exec.setQueueCapacity(500);
+        exec.setThreadNamePrefix("appointments-");
+        exec.setRejectedExecutionHandler(new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
         exec.initialize();
         return exec;
     }

@@ -9,7 +9,15 @@ import java.util.List;
 import java.util.Optional;
 
 public interface DoctorRepo extends JpaRepository<Doctor, String> {
+    interface ReviewRow {String getDoctorId(); String getFirstName(); String getLastName(); Long getSubmittedAt();}
+    org.springframework.data.domain.Page<ReviewRow> findByAccountStatusOrderBySubmittedAtAscDoctorIdAsc(com.harsh.AppointDoctor.Enums.AccountStatus status, org.springframework.data.domain.Pageable page);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from Doctor d where d.doctorId = :id")
+    Optional<Doctor> lockReview(@Param("id") String id);
     Doctor findByEmail(String email);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from Doctor d where d.email = :email")
+    Optional<Doctor> lockProfile(@Param("email") String email);
 
     @Query("SELECT d FROM Doctor d LEFT JOIN FETCH d.documents WHERE d.email = :email")
     Optional<Doctor> findByEmailWithDocuments(@Param("email") String email);

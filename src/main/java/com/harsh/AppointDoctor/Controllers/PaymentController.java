@@ -2,85 +2,38 @@ package com.harsh.AppointDoctor.Controllers;
 
 import com.harsh.AppointDoctor.DTOs.ApiResponse;
 import com.harsh.AppointDoctor.Services.PaymentService;
-import com.razorpay.Order;
 import com.razorpay.RazorpayException;
-import lombok.Getter;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.*;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestTemplate;
-
-import java.util.Base64;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
 import java.util.Map;
+import java.security.Principal;
 
 @RestController
 @RequestMapping("/api/payment")
+@lombok.RequiredArgsConstructor
 public class PaymentController {
-    @Autowired
-    private PaymentService paymentService;
+    private final PaymentService paymentService;
 
-    @Getter
-    @Value("${razorpay.key.id}")
-    private String razorpayKeyId;
-
-    @Value("${razorpay.key.secret}")
-    private String razorpaySecret;
+    public record CreateOrder(@NotBlank @Size(max=255) String slotId) {}
+    public record Verify(@NotNull @Pattern(regexp="order_[A-Za-z0-9]{1,100}") String razorpay_order_id,
+                         @NotNull @Pattern(regexp="pay_[A-Za-z0-9]{1,100}") String razorpay_payment_id,
+                         @NotNull @Pattern(regexp="[a-fA-F0-9]{64}") String razorpay_signature) {}
 
     @PostMapping("/create-order")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> createOrder(@RequestBody Map<String, Object> req) {
-        try {
-            Order order = paymentService.createOrder((Integer) req.get("amount"));
-            Map<String, Object> res = Map.of(
-                    "orderId", order.get("id"),
-                    "amount", order.get("amount"),
-                    "currency", order.get("currency"),
-                    "key", paymentService.getRazorpayKeyId()
-            );
-            return ResponseEntity.ok(ApiResponse.success(res,"",200));
-        } catch (RazorpayException e) {
-            return ResponseEntity.status(500).body(ApiResponse.error( e.getMessage(),500));
-        }
+    public ResponseEntity<?> createOrder(@Valid @RequestBody CreateOrder req, Principal actor)
+            throws RazorpayException {
+        var order = paymentService.createOrder(req.slotId(), actor.getName());
+        Map<String, Object> result = Map.of("orderId", order.get("id"), "amount", order.get("amount"),
+                "currency", order.get("currency"), "key", paymentService.getRazorpayKeyId());
+        return ResponseEntity.ok(ApiResponse.success(result, "", 200));
     }
 
     @PostMapping("/verify")
-    public ResponseEntity<ApiResponse<?>> verify(@RequestBody Map<String, String> req) {
-        boolean isValid = paymentService.verifySignature(
-                req.get("razorpay_order_id"),
-                req.get("razorpay_payment_id"),
-                req.get("razorpay_signature")
-        );
-
-        return isValid
-                ? ResponseEntity.ok(ApiResponse.success( null,"success",200))
-                : ResponseEntity.status(400).body(ApiResponse.error( "failure",400));
-    }
-
-    @PostMapping("/refund")
-    public ResponseEntity<ApiResponse<?>> refundPayment(@RequestBody Map<String, String> payload) {
-        String payId = payload.get("payId");
-        String auth = Base64.getEncoder().encodeToString((razorpayKeyId+":"+razorpaySecret).getBytes());
-
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("Authorization", "Basic " + auth);
-
-        HttpEntity<String> entity = new HttpEntity<>("{}", headers);
-
-        RestTemplate restTemplate = new RestTemplate();
-        try {
-            ResponseEntity<String> response = restTemplate.postForEntity(
-                    "https://api.razorpay.com/v1/payments/" + payId + "/refund",
-                    entity,
-                    String.class
-            );
-            return ResponseEntity.ok(ApiResponse.success(response.getBody(),"",200));
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(ApiResponse.error("Refund failed",500));
-        }
+    public ResponseEntity<?> verify(@Valid @RequestBody Verify req, Principal actor) throws RazorpayException {
+        if (!paymentService.verifyCheckout(actor.getName(), req.razorpay_order_id(),
+                req.razorpay_payment_id(), req.razorpay_signature())) throw new IllegalArgumentException();
+        return ResponseEntity.ok(ApiResponse.success(null, "success", 200));
     }
 }
-

@@ -12,32 +12,78 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.harsh.AppointDoctor.Enums.AppointmentFilter;
+import org.springframework.data.domain.*;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.util.Arrays;
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class UserAppointmentService {
 
+    private final java.time.Clock clock;
     private final AppointmentBookingRepo appointmentRepo;
     private final ApplicationEventPublisher eventPublisher;
     private final AppointmentSlotRepo slotRepo;
     private final SlotLockService lockService;
+    private final com.harsh.AppointDoctor.Repo.PaymentRepository payments;
 
     @Transactional
     public AppointmentBooking confirmBooking(
             String slotId,
-            AppointmentBooking booking,
+            AppointmentBooking form,
             Payment payment,
-            String userEmail
+            String userEmail, String idempotencyKey
     ) {
-        AppointmentSlot slot = slotRepo.findById(slotId)
-                .orElseThrow(() -> new RuntimeException("Slot not found"));
+        AppointmentSlot slot = slotRepo.lockById(slotId)
+                .orElseThrow(() -> new IllegalArgumentException("Slot not found"));
 
-        if (slot.getStatus() == SlotStatus.BOOKED) {
-            throw new RuntimeException("Slot already booked");
+        String key = null;
+        if (idempotencyKey != null) {
+            if (idempotencyKey.isBlank() || idempotencyKey.length() > 128) throw new IllegalArgumentException();
+            key = java.util.UUID.nameUUIDFromBytes((userEmail + "\n" + idempotencyKey)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+            var previous = appointmentRepo.findByRequestKey(key);
+            if (previous.isPresent()) {
+                var saved = previous.get();
+                if (!saved.getSlot().getSlotId().equals(slotId)
+                        || !java.util.Objects.equals(saved.getFullName(), form.getFullName())
+                        || !java.util.Objects.equals(saved.getPatientEmail(), form.getPatientEmail())
+                        || !java.util.Objects.equals(saved.getSelectedPatient(), form.getSelectedPatient())
+                        || !java.util.Objects.equals(saved.getPhone(), form.getPhone())
+                        || !java.util.Objects.equals(saved.getPayment() == null ? null : saved.getPayment().getOrderId(),
+                                payment == null ? null : payment.getOrderId())
+                        || !java.util.Objects.equals(saved.getSelectedPayment(), form.getSelectedPayment())) {
+                    throw new IllegalStateException("Request key reused");
+                }
+                return saved;
+            }
+        }
+        if (slot.getDoctor().getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE || slot.getStatus() != SlotStatus.AVAILABLE ||
+                !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))) {
+            throw new IllegalStateException("Slot unavailable");
+        }
+        AppointmentBooking booking = new AppointmentBooking();
+        booking.setRequestKey(key);
+        booking.setFullName(form.getFullName());
+        booking.setPatientEmail(form.getPatientEmail());
+        booking.setPhone(form.getPhone());
+        booking.setSelectedPatient(form.getSelectedPatient());
+        booking.setSelectedPayment(form.getSelectedPayment());
+        if ("ONLINE".equalsIgnoreCase(form.getSelectedPayment())) {
+            if (payment == null || payment.getOrderId() == null) throw new IllegalArgumentException();
+            payment = payments.lockById(payment.getOrderId()).orElseThrow(IllegalArgumentException::new);
+            if (!userEmail.equals(payment.getCheckoutOwner()) || !slotId.equals(payment.getCheckoutSlot())
+                    || !slot.getDoctor().getDoctorId().equals(payment.getDoctorId())
+                    || payment.getPaymentId() == null || payment.getAppointmentBooking() != null
+                    || payment.getRefundStatus() != com.harsh.AppointDoctor.Enums.RefundStatus.NOT_REQUIRED) {
+                throw new IllegalStateException("Verified payment required");
+            }
+        } else if ("CASH".equalsIgnoreCase(form.getSelectedPayment())) {
+            payment = null;
+        } else {
+            throw new IllegalArgumentException("Invalid payment method");
         }
 
         boolean locked = lockService.isLockedByUser(
@@ -48,7 +94,7 @@ public class UserAppointmentService {
         );
 
         if (!locked) {
-            throw new RuntimeException("Slot lock expired");
+            throw new IllegalStateException("Slot lock expired");
         }
 
         slot.setStatus(SlotStatus.BOOKED);
@@ -86,8 +132,13 @@ public class UserAppointmentService {
         return savedBooking;
     }
 
-    public List<AppointmentBooking> getAppointmentsByEmail(String email) {
-        return appointmentRepo.findByEmail(email);
+    @Transactional(readOnly = true)
+    public boolean mayCancel(String email, java.util.UUID id) {
+        var booking = appointmentRepo.findById(id).orElseThrow(IllegalArgumentException::new);
+        if (!email.equals(booking.getEmail())) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied");
+        }
+        return CancellationPolicy.eligible(booking, clock);
     }
 
     public List<LocalTime> getBookedSlots(String doctorId, LocalDate appointmentDate) {
@@ -110,23 +161,22 @@ public class UserAppointmentService {
     }
 
 
-    public List<UserAppointmentResponse> getActiveOrFutureAppointments(String email) {
-        List<AppointmentStatus> activeStatuses = Arrays.asList(
-                AppointmentStatus.BOOKED,
-                AppointmentStatus.RESCHEDULED);
-
-        LocalDate today = LocalDate.now();
-
-        return appointmentRepo.findActiveOrFutureAppointmentsByEmail(email, today, activeStatuses);
-    }
-
-    public List<UserAppointmentResponse> getPastAppointments(String email) {
-        List<AppointmentStatus> pastStatuses = Arrays.asList(
-                AppointmentStatus.COMPLETED,
-                AppointmentStatus.CANCELLED);
-
-        LocalDate today = LocalDate.now();
-
-        return appointmentRepo.findPastAppointmentsByEmail(email, today, pastStatuses);
+    @Transactional(readOnly = true)
+    public Page<UserAppointmentResponse> list(String email, AppointmentFilter filter, Pageable page) {
+        var now = java.time.LocalDateTime.now(clock);
+        List<AppointmentStatus> statuses = switch (filter) {
+            case ALL -> List.of(AppointmentStatus.values());
+            case ACTIVE -> List.of(AppointmentStatus.BOOKED, AppointmentStatus.RESCHEDULED);
+            case PAST -> List.of(AppointmentStatus.COMPLETED, AppointmentStatus.CANCELLED);
+            default -> List.of(AppointmentStatus.valueOf(filter.name()));
+        };
+        boolean active = filter == AppointmentFilter.ACTIVE;
+        var direction = active ? Sort.Direction.ASC : Sort.Direction.DESC;
+        var sort = Sort.by(direction, "slot.slotDate", "slot.slotTime", "appointmentId");
+        Pageable ordered = page.isPaged()
+                ? PageRequest.of(page.getPageNumber(), page.getPageSize(), sort)
+                : Pageable.unpaged(sort);
+        return appointmentRepo.listForPatient(email, statuses, active, filter == AppointmentFilter.PAST,
+                now.toLocalDate(), now.toLocalTime(), ordered);
     }
 }

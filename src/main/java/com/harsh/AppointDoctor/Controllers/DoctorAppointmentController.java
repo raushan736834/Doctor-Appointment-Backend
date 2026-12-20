@@ -22,7 +22,6 @@ import java.util.UUID;
 
 @RequestMapping("/appointment/doctor")
 @RestController
-@CrossOrigin
 @RequiredArgsConstructor
 @Slf4j
 public class DoctorAppointmentController {
@@ -30,7 +29,10 @@ public class DoctorAppointmentController {
     private final DoctorAppointmentService appointmentService;
 
     @GetMapping("/appointment-count/{doctorId}")
-    public ResponseEntity<ApiResponse<?>> getDoctorAppointmentCount(@PathVariable String doctorId){
+    public ResponseEntity<ApiResponse<?>> getDoctorAppointmentCount(@PathVariable String doctorId, Authentication authentication) {
+        if (!doctorId.equals(appointmentService.extractDoctorId(authentication))) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied");
+        }
         try {
             long bookingsCount = appointmentService.doctorAllAppointment(doctorId);
             return ResponseEntity.ok(ApiResponse.success(bookingsCount,"",200));
@@ -71,17 +73,12 @@ public class DoctorAppointmentController {
         return ResponseEntity.ok(ApiResponse.success(model, "", 200));
     }
 
-    @GetMapping("/mark-complete/{appointmentId}")
+    @org.springframework.web.bind.annotation.PutMapping("/mark-complete/{appointmentId}")
     public ResponseEntity<ApiResponse<?>> markAppointmentAsComplete(
             @PathVariable UUID appointmentId,
             Authentication authentication
     ) {
-        try {
-            appointmentService.markAppointmentAsComplete(appointmentId,authentication);
-            return ResponseEntity.ok(ApiResponse.success(null, "Appointment marked as complete", 200));
-        } catch (Exception e) {
-            log.error("Error marking appointment as complete", e);
-            throw new RuntimeException(e.getMessage());
-        }
+        appointmentService.markAppointmentAsComplete(appointmentId, authentication);
+        return ResponseEntity.ok(ApiResponse.success(null, "Appointment marked as complete", 200));
     }
 }

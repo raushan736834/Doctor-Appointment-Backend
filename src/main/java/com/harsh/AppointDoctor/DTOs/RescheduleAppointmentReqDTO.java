@@ -2,13 +2,13 @@ package com.harsh.AppointDoctor.DTOs;
 
 import lombok.Data;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
 import java.util.UUID;
 
 @Data
 public class RescheduleAppointmentReqDTO {
+    @jakarta.validation.constraints.NotNull
     private UUID appointmentId;
+    @jakarta.validation.constraints.NotBlank
     private String newSlotId;
     private String rescheduledBy;
 }

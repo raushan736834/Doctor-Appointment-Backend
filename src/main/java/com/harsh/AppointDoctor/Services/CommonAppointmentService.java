@@ -10,7 +10,6 @@ import com.harsh.AppointDoctor.Models.Payment;
 import com.harsh.AppointDoctor.Models.UserPrincipal;
 import com.harsh.AppointDoctor.Repo.AppointmentBookingRepo;
 import com.harsh.AppointDoctor.Repo.AppointmentSlotRepo;
-import com.harsh.AppointDoctor.Repo.DoctorOnboardingRepo.DoctorRepo;
 import com.harsh.AppointDoctor.events.AppointmentCancelledEvent;
 import com.harsh.AppointDoctor.events.AppointmentRescheduledEvent;
 import lombok.RequiredArgsConstructor;
@@ -30,44 +29,89 @@ public class CommonAppointmentService {
 
     private final AppointmentBookingRepo appointmentRepo;
     private final ApplicationEventPublisher eventPublisher;
-    private final PaymentService paymentService;
+
     private final AppointmentSlotRepo slotRepo;
     private final SlotLockService lockService;
 
-    @Transactional
-    public void cancelAppointment(AppointmentDTO dto) {
+    private final java.time.Clock clock;
 
-        AppointmentBooking appointment = appointmentRepo.findById(dto.getAppointmentId())
-                .orElseThrow(() -> new IllegalArgumentException("Appointment not found"));
-
-        if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
-            throw new IllegalStateException("Appointment already cancelled");
+    private void requireUpcoming(AppointmentBooking booking) {
+        var slot = booking.getSlot();
+        if ((booking.getStatus() != AppointmentStatus.BOOKED && booking.getStatus() != AppointmentStatus.RESCHEDULED)
+                || !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))) {
+            throw new IllegalStateException("Appointment is no longer active");
         }
-
-        appointment.setCancelledBy(dto.getCancelledBy());
-        appointment.setReason(dto.getReason());
-
-        Payment payment = appointment.getPayment();
-
-        // ================= CASH =================
-        if (!"ONLINE".equalsIgnoreCase(appointment.getSelectedPayment())) {
-            performCancellation(appointment);
-            publishCancelEvent(appointment);
-            return;
-        }
-
-        // ================= ONLINE =================
-        boolean refundStarted = paymentService.initiateRefund(payment);
-
-        if (!refundStarted) {
-            throw new IllegalStateException("Refund initiation failed");
-        }
-
-        performCancellation(appointment);
-        publishCancelEvent(appointment);
     }
 
-    public void performCancellation(AppointmentBooking appointment) {
+    @Transactional
+    public AppointmentStatus cancelAppointment(AppointmentDTO dto, Authentication authentication) {
+
+        AppointmentBooking appointment = appointmentRepo.lockById(dto.appointmentId())
+                .orElseThrow(() -> new IllegalArgumentException("Appointment not found"));
+
+        String cancelledBy = resolveCancellationRole(authentication, appointment);
+
+        if (appointment.getStatus() == AppointmentStatus.CANCELLED ||
+                appointment.getStatus() == AppointmentStatus.CANCEL_PENDING) {
+            return appointment.getStatus();
+        }
+
+        requireUpcoming(appointment);
+        if ("PATIENT".equals(cancelledBy) && !CancellationPolicy.eligible(appointment, clock)) {
+            throw new IllegalStateException("Cancellation requires at least 24 hours notice");
+        }
+        appointment.setCancelledBy(cancelledBy);
+        appointment.setReason(dto.reason());
+
+        if ("ONLINE".equalsIgnoreCase(appointment.getSelectedPayment())) {
+            Payment payment = appointment.getPayment();
+            if (payment == null || payment.getPaymentId() == null) {
+                throw new IllegalStateException("Missing payment");
+            }
+            appointment.setStatus(AppointmentStatus.CANCEL_PENDING);
+            eventPublisher.publishEvent(new RefundRequested(appointment.getAppointmentId()));
+        } else {
+            performCancellation(appointment);
+            publishCancelEvent(appointment);
+        }
+        return appointment.getStatus();
+    }
+
+    public record RefundRequested(java.util.UUID appointmentId) {}
+
+    @Transactional
+    public void finishRefundedCancellation(java.util.UUID id) {
+        var appointment = appointmentRepo.lockById(id).orElseThrow();
+        if (appointment.getStatus() != AppointmentStatus.CANCEL_PENDING) return;
+        var status = appointment.getPayment().getRefundStatus();
+        if (status == com.harsh.AppointDoctor.Enums.RefundStatus.INITIATED ||
+                status == com.harsh.AppointDoctor.Enums.RefundStatus.COMPLETED) {
+            performCancellation(appointment);
+            publishCancelEvent(appointment);
+        }
+    }
+
+    private String resolveCancellationRole(Authentication authentication, AppointmentBooking appointment) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        if (authentication.getAuthorities().stream()
+                .anyMatch(role -> "ROLE_ADMIN".equals(role.getAuthority()))) {
+            return "ADMIN";
+        }
+        if (authentication.getPrincipal() instanceof UserPrincipal actor) {
+            String email = actor.getUsername();
+            if (actor.isDoctor() && email.equals(appointment.getSlot().getDoctor().getEmail())) {
+                return "DOCTOR";
+            }
+            if (actor.isUser() && email.equals(appointment.getEmail())) {
+                return "PATIENT";
+            }
+        }
+        throw new AccessDeniedException("Access denied");
+    }
+
+    private void performCancellation(AppointmentBooking appointment) {
         appointment.setStatus(AppointmentStatus.CANCELLED);
         appointment.getSlot().setStatus(SlotStatus.AVAILABLE);
         appointmentRepo.save(appointment);
@@ -99,7 +143,7 @@ public class CommonAppointmentService {
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
         String userEmail = principal.getUsername();
 
-        AppointmentBooking booking = appointmentRepo.findById(req.getAppointmentId())
+        AppointmentBooking booking = appointmentRepo.lockById(req.appointmentId())
                 .orElseThrow(() -> new IllegalArgumentException("Appointment not found"));
 
         if (principal.isDoctor()) {
@@ -116,17 +160,20 @@ public class CommonAppointmentService {
             throw new AccessDeniedException("Unauthorized role");
         }
 
+        requireUpcoming(booking);
         AppointmentSlot oldSlot = booking.getSlot();
 
-        AppointmentSlot newSlot = slotRepo.findById(req.getNewSlotId())
+        AppointmentSlot newSlot = slotRepo.lockById(req.newSlotId())
                 .orElseThrow(() -> new IllegalArgumentException("New Slot not found"));
 
         if (oldSlot.getSlotId().equals(newSlot.getSlotId())) {
-            throw new IllegalArgumentException("Cannot reschedule to same slot");
+            return;
         }
 
         // Prevent double booking
-        if (newSlot.getStatus() == SlotStatus.BOOKED) {
+        if (!oldSlot.getDoctor().getDoctorId().equals(newSlot.getDoctor().getDoctorId())
+                || !newSlot.getSlotDate().atTime(newSlot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))
+                || newSlot.getStatus() != SlotStatus.AVAILABLE) {
             throw new IllegalStateException("Selected slot already booked");
         }
 
@@ -171,7 +218,7 @@ public class CommonAppointmentService {
                         newSlot.getSlotDate(),
                         oldTime,
                         newSlot.getSlotTime(),
-                        req.getRescheduledBy()
+                        principal.isDoctor() ? "DOCTOR" : "PATIENT"
                 )
         );
     }

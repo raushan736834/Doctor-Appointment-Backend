@@ -37,13 +37,12 @@ public class DoctorController {
             Doctor doctor = new ObjectMapper().readValue(doctorJson, Doctor.class);
 
             if (profileImage != null && !profileImage.isEmpty()) {
-//                doctor.setProfileImage(profileImage.getBytes());
             }
 
             doctorService.saveBasicDetails(doctor, email);
             return new ResponseEntity<>(ApiResponse.success(null,"Personal Details Successfully Added",201), HttpStatus.CREATED);
         } catch (Exception e) {
-            return new ResponseEntity<>(ApiResponse.error(e.getMessage(),401), HttpStatus.UNAUTHORIZED);
+            return new ResponseEntity<>(ApiResponse.error("Request could not be completed",401), HttpStatus.UNAUTHORIZED);
         }
     }
 
@@ -55,7 +54,7 @@ public class DoctorController {
             doctorService.addProfessionalDetails(professional,email);
             return new ResponseEntity<>(ApiResponse.success(null, "Professional Details Added",201),HttpStatus.CREATED);
         } catch (Exception e) {
-            return new ResponseEntity<>(ApiResponse.error(e.getMessage(),401), HttpStatus.UNAUTHORIZED);
+            return new ResponseEntity<>(ApiResponse.error("Request could not be completed",401), HttpStatus.UNAUTHORIZED);
         }
     }
 
@@ -67,19 +66,19 @@ public class DoctorController {
             doctorService.addEducationalDetails(educations,email);
             return new ResponseEntity<>(ApiResponse.success(null,"Educational Details Added",201),HttpStatus.CREATED);
         } catch (Exception e) {
-            return new ResponseEntity<>(ApiResponse.error(e.getMessage(),401), HttpStatus.UNAUTHORIZED);
+            return new ResponseEntity<>(ApiResponse.error("Request could not be completed",401), HttpStatus.UNAUTHORIZED);
         }
     }
 
     @PutMapping("/clinicInfo")
     public ResponseEntity<?> addClinicInfo(@RequestBody DoctorClinicInfo clinicInfo, Principal principal) {
-        System.out.println(clinicInfo);
+
         try {
             String email = principal.getName();
             ApiResponse<?> response = doctorService.addClinicInfos(clinicInfo,email);
             return new ResponseEntity<>(response, HttpStatus.CREATED);
         } catch (Exception e) {
-            return new ResponseEntity<>(e.getMessage(),HttpStatus.INTERNAL_SERVER_ERROR);
+            return new ResponseEntity<>("Request could not be completed",HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -114,14 +113,14 @@ public class DoctorController {
 
 
 
-    @GetMapping("/review")
+    @PostMapping("/review")
     public ResponseEntity<ApiResponse<?>> reviewStage(Principal principal){
         try{
             String email = principal.getName();
             doctorService.reviewAccount(email);
             return new ResponseEntity<>(ApiResponse.success(null,"Successfully OnBoarding",200), HttpStatus.OK);
         } catch (Exception e){
-            return new ResponseEntity<>(ApiResponse.error(e.getMessage(),500), HttpStatus.INTERNAL_SERVER_ERROR);
+            return new ResponseEntity<>(ApiResponse.error("Request could not be completed",500), HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -133,12 +132,13 @@ public class DoctorController {
         } catch (Exception e) {
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(ApiResponse.error("Something went wrong: " + e.getMessage(), 500));
+                    .body(ApiResponse.error("Request could not be completed", 500));
         }
     }
 
     @PostMapping("/onboarding")
-    public ResponseEntity<ApiResponse<?>> saveOnboarding(@RequestBody DoctorOnboardingRequest request) {
+    public ResponseEntity<ApiResponse<?>> saveOnboarding(@RequestBody DoctorOnboardingRequest request, Principal principal) {
+        doctorService.bindRegistration(request, principal.getName());
         Doctor saved = doctorService.saveDoctorOnboarding(request);
         return ResponseEntity.ok(ApiResponse.success(saved,"",200));
     }
@@ -153,7 +153,7 @@ public class DoctorController {
         } catch (Exception e) {
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(ApiResponse.error(e.getMessage(),500));
+                    .body(ApiResponse.error("Request could not be completed",500));
         }
     }
 
@@ -166,7 +166,7 @@ public class DoctorController {
         } catch (Exception e) {
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(ApiResponse.error("Something went wrong: " + e.getMessage(), 500));
+                    .body(ApiResponse.error("Request could not be completed", 500));
         }
     }
 
@@ -178,7 +178,7 @@ public class DoctorController {
         } catch (Exception e) {
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(ApiResponse.error(e.getMessage(),500));
+                    .body(ApiResponse.error("Request could not be completed",500));
         }
     }
 
@@ -190,7 +190,7 @@ public class DoctorController {
         } catch (Exception e) {
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(ApiResponse.error(e.getMessage(),500));
+                    .body(ApiResponse.error("Request could not be completed",500));
         }
     }
 
@@ -202,7 +202,7 @@ public class DoctorController {
         } catch (Exception e) {
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(ApiResponse.error(e.getMessage(),500));
+                    .body(ApiResponse.error("Request could not be completed",500));
         }
     }
 }

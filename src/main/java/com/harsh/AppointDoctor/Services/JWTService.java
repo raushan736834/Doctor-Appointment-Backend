@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 @Service
@@ -25,11 +24,17 @@ public class JWTService {
     @Value("${jwt.refresh.expiration:604800000}") // 7 days default
     private long refreshTokenExpiration;
 
-    // Store active refresh tokens (in production, use Redis or database)
-    private final Set<String> activeRefreshTokens = ConcurrentHashMap.newKeySet();
+    private final org.springframework.data.redis.core.StringRedisTemplate tokens;
+
+    public JWTService(org.springframework.data.redis.core.StringRedisTemplate tokens) {
+        this.tokens = tokens;
+    }
+
+    private String version(String email) {
+        return java.util.Objects.requireNonNullElse(tokens.opsForValue().get("auth:version:" + email), "0");
+    }
 
     public String generateAccessToken(String email) {
-        System.out.println(secretKey);
         Map<String, Object> claims = new HashMap<>();
         claims.put("type", "access");
 
@@ -61,7 +66,8 @@ public class JWTService {
                 .compact();
 
         // Store token ID for validation
-        activeRefreshTokens.add(tokenId);
+        tokens.opsForValue().set("auth:refresh:" + tokenId, version(email),
+                java.time.Duration.ofMillis(refreshTokenExpiration));
         return token;
     }
 
@@ -109,7 +115,7 @@ public class JWTService {
             final String tokenId = extractTokenId(token);
             return "refresh".equals(tokenType)
                     && !isTokenExpired(token)
-                    && activeRefreshTokens.contains(tokenId);
+                    && version(extractEmail(token)).equals(tokens.opsForValue().get("auth:refresh:" + tokenId));
         } catch (Exception e) {
             return false;
         }
@@ -119,7 +125,7 @@ public class JWTService {
         try {
             String tokenId = extractTokenId(token);
             if (tokenId != null) {
-                activeRefreshTokens.remove(tokenId);
+                tokens.delete("auth:refresh:" + tokenId);
             }
         } catch (Exception e) {
             // Token might be malformed, ignore
@@ -127,10 +133,13 @@ public class JWTService {
     }
 
     public void invalidateAllRefreshTokensForUser(String email) {
-        // In a real implementation, you'd query the database for all user's refresh
-        // tokens
-        // For now, this is a placeholder
-        activeRefreshTokens.clear();
+        tokens.opsForValue().increment("auth:version:" + email);
+    }
+
+    public boolean consumeRefreshToken(String token) {
+        if (!validateRefreshToken(token)) return false;
+        String value = tokens.opsForValue().getAndDelete("auth:refresh:" + extractTokenId(token));
+        return version(extractEmail(token)).equals(value);
     }
 
     public boolean isTokenExpired(String token) {

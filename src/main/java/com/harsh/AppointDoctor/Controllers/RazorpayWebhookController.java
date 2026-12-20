@@ -2,7 +2,7 @@ package com.harsh.AppointDoctor.Controllers;
 
 import com.harsh.AppointDoctor.Enums.RefundStatus;
 import com.harsh.AppointDoctor.Models.Payment;
-import com.harsh.AppointDoctor.Repo.AppointmentBookingRepo;
+import com.harsh.AppointDoctor.Services.PaymentService;
 import com.harsh.AppointDoctor.Repo.PaymentRepository;
 import com.razorpay.Utils;
 import org.json.JSONObject;
@@ -20,11 +20,15 @@ public class RazorpayWebhookController {
 
     private final PaymentRepository paymentRepo;
 
+    private final PaymentService payments;
+
     public RazorpayWebhookController(PaymentRepository paymentRepo,
-                                     AppointmentBookingRepo appointmentRepo) {
+                                     PaymentService payments) {
         this.paymentRepo = paymentRepo;
+        this.payments = payments;
     }
 
+    @org.springframework.transaction.annotation.Transactional
     @PostMapping
     public ResponseEntity<String> handleWebhook(
             @RequestHeader("X-Razorpay-Signature") String signature,
@@ -42,15 +46,15 @@ public class RazorpayWebhookController {
         switch (type) {
 
             case "refund.processed":
-                handleRefundProcessed(event);
+                refund(event, RefundStatus.COMPLETED);
                 break;
 
             case "refund.failed":
-                handleRefundFailed(event);
+                refund(event, RefundStatus.FAILED);
                 break;
 
             case "payment.captured":
-                handlePaymentCaptured(event);
+                payments.recordCapture(event.getJSONObject("payload").getJSONObject("payment").getJSONObject("entity"));
                 break;
         }
 
@@ -66,47 +70,17 @@ public class RazorpayWebhookController {
         }
     }
 
-    // ✅ REFUND SUCCESS EVENT
-    private void handleRefundProcessed(JSONObject event) {
-
-        String refundId = event
-                .getJSONObject("payload")
-                .getJSONObject("refund")
-                .getJSONObject("entity")
-                .getString("id");
-
-        Payment payment = paymentRepo.findByRefundId(refundId);
-        payment.setRefundStatus(RefundStatus.COMPLETED);
-        paymentRepo.save(payment);
-
-    }
-
-    // ✅ REFUND FAILURE EVENT
-    private void handleRefundFailed(JSONObject event) {
-
-        String refundId = event
-                .getJSONObject("payload")
-                .getJSONObject("refund")
-                .getJSONObject("entity")
-                .getString("id");
-
-        Payment payment = paymentRepo.findByRefundId(refundId);
-        payment.setRefundStatus(RefundStatus.FAILED);
-        paymentRepo.save(payment);
-    }
-
-    // ✅ PAYMENT CAPTURE EVENT (OPTIONAL)
-    private void handlePaymentCaptured(JSONObject event) {
-
-        String paymentId = event
-                .getJSONObject("payload")
-                .getJSONObject("payment")
-                .getJSONObject("entity")
-                .getString("id");
-
-        Payment payment = paymentRepo.findByPaymentId(paymentId);
-        payment.setRefundStatus(RefundStatus.NOT_REQUIRED);
-        paymentRepo.save(payment);
+    private void refund(JSONObject event, RefundStatus result) {
+        JSONObject refund = event.getJSONObject("payload").getJSONObject("refund").getJSONObject("entity");
+        String id = refund.getString("id");
+        Payment payment = paymentRepo.findByPaymentId(refund.getString("payment_id"));
+        if (payment == null || payment.getRefundStatus() == RefundStatus.COMPLETED) return;
+        if (payment.getAmountPaise() != null && payment.getAmountPaise() != refund.getInt("amount")) return;
+        // A timeout may leave us without the provider refund ID.
+        if (payment.getRefundId() == null) {
+            if (payment.getRefundStatus() != RefundStatus.FAILED) return;
+            payment.setRefundId(id);
+        } else if (!id.equals(payment.getRefundId())) return;
+        payment.setRefundStatus(result);
     }
 }
-

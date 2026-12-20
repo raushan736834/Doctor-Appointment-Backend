@@ -9,7 +9,6 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -26,8 +25,7 @@ public class JwtFilter extends OncePerRequestFilter {
     private final JWTService jwtService;
     private final MyUserDetailsService myUserDetailsService;
 
-    @Autowired
-    ApplicationContext context;
+
 
     @Autowired
     public JwtFilter(JWTService jwtService, MyUserDetailsService myUserDetailsService) {
@@ -42,8 +40,8 @@ public class JwtFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
 
         // Skip JWT validation for public endpoints
-        if (path.startsWith("/api/public") ||
-                path.startsWith("/auth") ||
+        if ((path.startsWith("/api/public/") && !path.equals("/api/public/onboarding/bulk")) ||
+                (path.startsWith("/auth/") && !path.equals("/auth/change-password")) ||
                 path.startsWith("/ws")
 
         ) {
@@ -57,7 +55,12 @@ public class JwtFilter extends OncePerRequestFilter {
 
         // 1. Try from Authorization header (priority for access tokens)
         String authHeader = request.getHeader("Authorization");
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+        if (authHeader != null && (!authHeader.regionMatches(true, 0, "Bearer ", 0, 7)
+                || authHeader.substring(7).isBlank())) {
+            response.sendError(401);
+            return;
+        }
+        if (authHeader != null) {
             token = authHeader.substring(7);
         }
 
@@ -85,6 +88,10 @@ public class JwtFilter extends OncePerRequestFilter {
                 }
 
                 email = jwtService.extractEmail(token);
+                if (email == null || email.isBlank()) {
+                    response.sendError(401);
+                    return;
+                }
             } catch (ExpiredJwtException ex) {
                 logger.warn("Expired access token detected");
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -92,7 +99,7 @@ public class JwtFilter extends OncePerRequestFilter {
                 response.getWriter().write("{\"error\": \"Access token expired\", \"code\": \"TOKEN_EXPIRED\"}");
                 return;
             } catch (Exception ex) {
-                logger.error("JWT extraction error: " + ex.getMessage());
+                logger.debug("Rejected invalid access token");
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.setContentType("application/json");
                 response.getWriter().write("{\"error\": \"Invalid token\"}");
@@ -103,15 +110,18 @@ public class JwtFilter extends OncePerRequestFilter {
         // 4. If email found and not already authenticated, set Authentication
         if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {
-                UserDetails userDetails = context.getBean(MyUserDetailsService.class).loadUserByUsername(email);
+                UserDetails userDetails = myUserDetailsService.loadUserByUsername(email);
                 if (jwtService.validateAccessToken(token, userDetails)) {
                     UsernamePasswordAuthenticationToken authToken =
                             new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authToken);
+                } else {
+                    response.sendError(401);
+                    return;
                 }
             } catch (Exception ex) {
-                logger.error("Authentication setup error: " + ex.getMessage());
+                logger.warn("Access token authentication failed");
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.setContentType("application/json");
                 response.getWriter().write("{\"error\": \"Authentication failed\"}");

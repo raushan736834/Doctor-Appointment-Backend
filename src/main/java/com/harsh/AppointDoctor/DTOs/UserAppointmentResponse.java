@@ -18,7 +18,7 @@ public class UserAppointmentResponse {
     private String specialization;
     private LocalDate appointmentDate;
     private LocalTime appointmentTime;
-    private int consultationFees;
+    private Integer consultationFees;
     private String yearOfExp;
     private String clinicAddress;
     private String clinicName;

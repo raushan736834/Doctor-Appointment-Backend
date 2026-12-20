@@ -5,7 +5,6 @@ import com.harsh.AppointDoctor.Models.Users;
 import com.harsh.AppointDoctor.Models.UsersProfile;
 import com.harsh.AppointDoctor.Repo.UserProfileRepo;
 import com.harsh.AppointDoctor.Repo.UserRepo;
-import org.hibernate.metamodel.internal.AbstractPojoInstantiator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -13,16 +12,16 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class UserProfileService {
-    
+
     @Autowired
     UserRepo repo;
-    
+
     @Autowired
     UserProfileRepo userProfileRepo;
-    
+
     public ResponseEntity<?> userExistence(String email) {
         Users user = repo.findByEmail(email);
-        UsersProfile userProfile = userProfileRepo.findByEmail(email); 
+        UsersProfile userProfile = userProfileRepo.findByEmail(email);
         if (user != null && userProfile != null) {
             return new ResponseEntity<>(HttpStatus.OK);
         } else {
@@ -50,9 +49,8 @@ public class UserProfileService {
 
     public ResponseEntity<ApiResponse<?>> getUserById(String email) {
         UsersProfile userProfile = userProfileRepo.findByEmail(email);
-        Users user = repo.findByEmail(email);        
+        Users user = repo.findByEmail(email);
         if (user != null && userProfile != null){
-//            String fullname = userProfile.getFullName();
             return new ResponseEntity<>(ApiResponse.success(userProfile,"",200),HttpStatus.OK);
         } else {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);

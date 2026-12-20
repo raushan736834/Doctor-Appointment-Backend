@@ -13,7 +13,13 @@ import java.time.LocalDateTime;
 public class Payment {
     @Id
     private String receiptId;
+    @Column(unique = true)
     private String paymentId;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String checkoutOwner;
+    private String checkoutSlot;
+    private Integer amountPaise;
+    private Long capturedAtMs;
     private String orderId;
     private String doctorId;
 

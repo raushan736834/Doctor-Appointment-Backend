@@ -4,7 +4,6 @@ import com.harsh.AppointDoctor.DTOs.DoctorDTOs.DoctorAppointmentResponseDTO;
 import com.harsh.AppointDoctor.DTOs.UserAppointmentResponse;
 import com.harsh.AppointDoctor.Enums.AppointmentStatus;
 import com.harsh.AppointDoctor.Models.AppointmentBooking;
-import com.harsh.AppointDoctor.Models.AppointmentSlot;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,14 +18,12 @@ import java.util.UUID;
 @Repository
 public interface AppointmentBookingRepo
         extends JpaRepository<AppointmentBooking, UUID> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select item from AppointmentBooking item where item.appointmentId = :id")
+    java.util.Optional<AppointmentBooking> lockById(UUID id);
 
-    /* ---------------- BASIC ---------------- */
 
-    List<AppointmentBooking> findByStatus(AppointmentStatus status);
-
-    List<AppointmentBooking> findByEmail(String email);
-
-    @Query("""
+    @Query(value = """
     SELECT new com.harsh.AppointDoctor.DTOs.UserAppointmentResponse(
         b.appointmentId,
         CONCAT(d.firstName, ' ', d.lastName),
@@ -47,18 +44,32 @@ public interface AppointmentBookingRepo
     FROM AppointmentBooking b
     JOIN b.slot s
     JOIN s.doctor d
-    JOIN d.professional p
-    JOIN d.clinicInfos c
+    LEFT JOIN d.professional p
+    LEFT JOIN d.clinicInfos c
     LEFT JOIN DoctorRating r ON r.appointment = b
     WHERE b.email = :email
-      AND s.slotDate >= :today
       AND b.status IN :statuses
-""")
-    List<UserAppointmentResponse> findActiveOrFutureAppointmentsByEmail(
-            @Param("email") String email,
-            @Param("today") LocalDate today,
-            @Param("statuses") List<AppointmentStatus> statuses
-    );
+      AND (:active = false OR s.slotDate > :today OR (s.slotDate = :today AND s.slotTime >= :now))
+      AND (:past = false OR s.slotDate < :today)
+    """, countQuery = """
+    SELECT count(b) FROM AppointmentBooking b JOIN b.slot s
+    WHERE b.email = :email
+      AND b.status IN :statuses
+      AND (:active = false OR s.slotDate > :today OR (s.slotDate = :today AND s.slotTime >= :now))
+      AND (:past = false OR s.slotDate < :today)
+    """)
+    Page<UserAppointmentResponse> listForPatient(
+            String email, List<AppointmentStatus> statuses, boolean active, boolean past,
+            LocalDate today, java.time.LocalTime now, Pageable pageable);
+
+    /* ---------------- BASIC ---------------- */
+
+    java.util.Optional<AppointmentBooking> findByRequestKey(String requestKey);
+
+    List<AppointmentBooking> findByStatus(AppointmentStatus status);
+
+
+
 
 
 
@@ -104,40 +115,7 @@ public interface AppointmentBookingRepo
     );
 
 
-    @Query("""
-    SELECT new com.harsh.AppointDoctor.DTOs.UserAppointmentResponse(
-        b.appointmentId,
-        CONCAT(d.firstName, ' ', d.lastName),
-        p.specialization,
-        s.slotDate,
-        s.slotTime,
-        p.consultationFees,
-        p.yearOfExp,
-        c.clinicAddress,
-        c.clinicName,
-        b.status,
-        b.selectedPayment,
-        d.doctorId,
-        r.rating,
-        r.review,
-        r.anonymous
-    )
-    FROM AppointmentBooking b
-    JOIN b.slot s
-    JOIN s.doctor d
-    JOIN d.professional p
-    JOIN d.clinicInfos c
-    LEFT JOIN DoctorRating r ON r.appointment = b
-    WHERE b.email = :email
-      AND s.slotDate < :today
-      AND b.status IN :statuses
-    ORDER BY s.slotDate DESC, s.slotTime DESC
-""")
-    List<UserAppointmentResponse> findPastAppointmentsByEmail(
-            @Param("email") String email,
-            @Param("today") LocalDate today,
-            @Param("statuses") List<AppointmentStatus> statuses
-    );
+
 
 
 }

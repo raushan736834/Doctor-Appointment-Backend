@@ -8,6 +8,7 @@ import java.util.UUID;
 @Getter
 @Setter
 public class AppointmentDTO {
+    @jakarta.validation.constraints.NotNull
     private UUID appointmentId;
     private String reason;
     private String cancelledBy;

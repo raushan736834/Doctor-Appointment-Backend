@@ -26,6 +26,9 @@ public class AppointmentBooking {
         }
     }
 
+    @Column(unique = true)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String requestKey;
     private String email;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

@@ -5,10 +5,8 @@ import com.harsh.AppointDoctor.Enums.AppointmentStatus;
 import com.harsh.AppointDoctor.Models.AppointmentBooking;
 import com.harsh.AppointDoctor.Models.UserPrincipal;
 import com.harsh.AppointDoctor.Repo.AppointmentBookingRepo;
-import com.harsh.AppointDoctor.Repo.AppointmentSlotRepo;
 import com.harsh.AppointDoctor.Repo.DoctorOnboardingRepo.DoctorRepo;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -67,24 +65,26 @@ public class DoctorAppointmentService {
             throw new AccessDeniedException("User is not a doctor");
         }
 
-        return doctorRepo.findByEmail(principal.getUsername())
-                .getDoctorId();
+        var doctor = doctorRepo.findByEmail(principal.getUsername());
+        if (doctor == null || doctor.getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE) throw new AccessDeniedException("Approval required");
+        return doctor.getDoctorId();
     }
 
     @Transactional
     public void markAppointmentAsComplete(UUID appointmentId, Authentication authentication) {
-        AppointmentBooking appointment = appointmentRepo.findById(appointmentId)
+        AppointmentBooking appointment = appointmentRepo.lockById(appointmentId)
                 .orElseThrow(() -> new RuntimeException("Appointment not found"));
 
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
         String doctorEmail = principal.getUsername();
 
+        extractDoctorId(authentication);
         if (!doctorEmail.equals(appointment.getSlot().getDoctor().getEmail())){
             throw new AccessDeniedException("You are not authorized to complete this appointment");
         }
 
-        if(appointment.getStatus() == AppointmentStatus.COMPLETED){
-            throw new RuntimeException("Appointment is already completed");
+        if (appointment.getStatus() != AppointmentStatus.BOOKED && appointment.getStatus() != AppointmentStatus.RESCHEDULED) {
+            throw new IllegalStateException("Appointment is not active");
         }
 
         appointment.setStatus(AppointmentStatus.COMPLETED);

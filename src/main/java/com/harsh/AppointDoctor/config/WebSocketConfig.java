@@ -105,6 +105,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                     }
                 }
 
+                if (accessor != null && StompCommand.SUBSCRIBE.equals(accessor.getCommand())
+                        && (accessor.getUser() == null || !"/user/queue/notifications".equals(accessor.getDestination()))) {
+                    throw new org.springframework.security.access.AccessDeniedException("Invalid subscription");
+                }
+                if (accessor != null && StompCommand.SEND.equals(accessor.getCommand())) {
+                    throw new org.springframework.security.access.AccessDeniedException("Notifications are read only");
+                }
                 return message;
             }
         });

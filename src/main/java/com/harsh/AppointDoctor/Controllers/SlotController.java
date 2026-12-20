@@ -25,14 +25,15 @@ public class SlotController {
 
     private final AppointmentSlotRepo slotRepo;
     private final SlotLockService lockService;
+    private final java.time.Clock clock;
 
     @PostMapping("/lock")
     public ResponseEntity<ApiResponse<?>> lockSlot(
-            @RequestBody SlotLockRequest req,
+            @jakarta.validation.Valid @RequestBody SlotLockRequest req,
             Authentication authentication
     ) {
-        log.info(String.valueOf(authentication));
-        log.info(String.valueOf(authentication.getAuthorities()));
+
+
         if (authentication == null || !authentication.isAuthenticated()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error("User not authenticated",401));
@@ -44,7 +45,7 @@ public class SlotController {
         AppointmentSlot slot = slotRepo.findById(req.getSlotId())
                 .orElseThrow(() -> new RuntimeException("Slot not found"));
 
-        if (slot.getStatus() == SlotStatus.BOOKED) {
+        if (slot.getDoctor().getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE || slot.getStatus() != SlotStatus.AVAILABLE || !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(ApiResponse.error("Slot already booked",409));
         }
@@ -66,7 +67,7 @@ public class SlotController {
 
     @PostMapping("/unlock")
     public ResponseEntity<ApiResponse<?>> unlockSlot(
-            @RequestBody SlotLockRequest req,
+            @jakarta.validation.Valid @RequestBody SlotLockRequest req,
             Authentication authentication
     ) {
         if (authentication == null || !authentication.isAuthenticated()) {

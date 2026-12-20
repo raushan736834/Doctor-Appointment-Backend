@@ -28,6 +28,15 @@ public class AppointmentCancellationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleCancellation(AppointmentCancelledEvent event) {
 
+        if ("ADMIN".equals(event.cancelledBy())) {
+            String message = "An administrator cancelled your appointment on " + event.appointmentDate();
+            for (String recipient : java.util.List.of(event.patientEmail(), event.doctorEmail())) {
+                notificationService.sendNotification(recipient, "Appointment Cancelled", message,
+                        AppointmentStatus.CANCELLED, event.appointmentId().toString());
+                emailService.sendSimpleEmail(recipient, "Appointment Cancelled", message);
+            }
+            return;
+        }
         // ================= DOCTOR =================
         if ("PATIENT".equalsIgnoreCase(event.cancelledBy())) {
 

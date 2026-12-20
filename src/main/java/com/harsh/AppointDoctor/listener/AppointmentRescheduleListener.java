@@ -2,11 +2,8 @@ package com.harsh.AppointDoctor.listener;
 
 import com.harsh.AppointDoctor.Enums.AppointmentStatus;
 import com.harsh.AppointDoctor.Models.Notification;
-import com.harsh.AppointDoctor.Repo.NotificationRepository;
 import com.harsh.AppointDoctor.Services.MailService;
 import com.harsh.AppointDoctor.Services.NotificationService;
-import com.harsh.AppointDoctor.Services.StompNotificationService;
-import com.harsh.AppointDoctor.events.AppointmentCancelledEvent;
 import com.harsh.AppointDoctor.events.AppointmentRescheduledEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.retry.annotation.Backoff;
@@ -43,7 +40,7 @@ public class AppointmentRescheduleListener {
             );
         } else {
 
-           notificationService.sendNotification(event.doctorEmail(),"Appointment Rescheduled",
+            notificationService.sendNotification(event.doctorEmail(),"Appointment Rescheduled",
                     "Appointment with " + event.patientName() + " has been rescheduled from "
                             + event.oldDate() + " " + event.oldTime() + " to "
                             + event.newDate() + " " + event.newTime(),

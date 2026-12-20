@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.*;
 
 @RequestMapping("/appointment/common")
 @RestController
-@CrossOrigin
 @RequiredArgsConstructor
 @Slf4j
 public class CommonAppointmentController {
@@ -22,18 +21,20 @@ public class CommonAppointmentController {
 
     @PutMapping("/cancel-appointment")
     public ResponseEntity<ApiResponse<?>> cancelAppointment(
-            @RequestBody AppointmentDTO appointmentDTO
+            @jakarta.validation.Valid @RequestBody AppointmentDTO appointmentDTO, Authentication authentication
     ) {
-        appointmentService.cancelAppointment(appointmentDTO);
+        var status = appointmentService.cancelAppointment(appointmentDTO, authentication);
 
         return ResponseEntity.ok(
-                ApiResponse.success(null, "Appointment Cancelled Successfully", 200)
+                ApiResponse.success(java.util.Map.of("status", status, "appointmentId", appointmentDTO.getAppointmentId()),
+                        status == com.harsh.AppointDoctor.Enums.AppointmentStatus.CANCEL_PENDING
+                                ? "Cancellation pending" : "Appointment cancelled", 200)
         );
     }
 
     @PutMapping("/reschedule-appointment")
     public ResponseEntity<ApiResponse<?>> rescheduleAppointment(
-            @RequestBody RescheduleAppointmentReqDTO req,
+            @jakarta.validation.Valid @RequestBody RescheduleAppointmentReqDTO req,
             Authentication authentication
     ) {
         appointmentService.rescheduleAppointment(req, authentication);

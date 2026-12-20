@@ -14,13 +14,14 @@ import java.util.List;
 public class SlotQueryService {
 
     private final AppointmentSlotRepo slotRepo;
+    private final java.time.Clock clock;
 
     public List<AppointmentSlot> getAvailableSlots(
             String doctorId,
             LocalDate date
     ) {
-        LocalDate today = LocalDate.now();
-        LocalTime now = LocalTime.now();
+        LocalDate today = LocalDate.now(clock);
+        LocalTime now = LocalTime.now(clock);
 
         if (date.isBefore(today)) {
             return List.of();

@@ -1,7 +1,5 @@
 package com.harsh.AppointDoctor.Services;
 
-import com.harsh.AppointDoctor.Enums.AccountStatus;
-import com.harsh.AppointDoctor.Enums.Days;
 import com.harsh.AppointDoctor.Enums.SlotStatus;
 import com.harsh.AppointDoctor.Models.AppointmentSlot;
 import com.harsh.AppointDoctor.Models.DoctorOnboarding.Doctor;
@@ -84,7 +82,7 @@ public class SlotGenerationService {
             LocalTime start = LocalTime.parse(oh.getOpen());
             LocalTime end = LocalTime.parse(oh.getClose());
 
-            while (!start.plusMinutes(consultationMinutes).isAfter(end)) {
+            while (consultationMinutes > 0 && java.time.Duration.between(start, end).toMinutes() >= consultationMinutes) {
 
                 boolean exists = slotRepo.existsByDoctor_DoctorIdAndSlotDateAndSlotTime(
                         doctor.getDoctorId(), date, start
@@ -153,7 +151,7 @@ public class SlotGenerationService {
                 LocalTime start = LocalTime.parse(oh.getOpen());
                 LocalTime end = LocalTime.parse(oh.getClose());
 
-                while (!start.plusMinutes(durationMinutes).isAfter(end)) {
+                while (durationMinutes > 0 && java.time.Duration.between(start, end).toMinutes() >= durationMinutes) {
 
                     boolean exists =
                             slotRepo.existsByDoctor_DoctorIdAndSlotDateAndSlotTime(

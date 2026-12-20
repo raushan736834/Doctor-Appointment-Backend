@@ -1,16 +1,13 @@
 package com.harsh.AppointDoctor.scheduler;
 
 import com.harsh.AppointDoctor.Enums.AppointmentStatus;
-import com.harsh.AppointDoctor.Models.AppointmentBooking;
 import com.harsh.AppointDoctor.Repo.AppointmentBookingRepo;
 import com.harsh.AppointDoctor.Services.CommonAppointmentService;
-import com.harsh.AppointDoctor.Services.UserAppointmentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -20,20 +17,29 @@ public class CancellationRecoveryScheduler {
     private final AppointmentBookingRepo appointmentRepo;
     private final CommonAppointmentService appointmentService;
 
-    @Scheduled(fixedRate = 6000000)
+    private final com.harsh.AppointDoctor.Services.PaymentService payments;
+
+    @org.springframework.transaction.event.TransactionalEventListener
+    @org.springframework.scheduling.annotation.Async
+    public void onCancellation(CommonAppointmentService.RefundRequested request) {
+        recover(request.appointmentId());
+    }
+
+    @Scheduled(fixedDelayString = "${refund.recovery.ms:60000}")
     public void fixPendingCancellations() {
-        log.info("Running cancellation recovery job...");
+        for (var booking : appointmentRepo.findByStatus(AppointmentStatus.CANCEL_PENDING)) {
+            recover(booking.getAppointmentId());
+        }
+    }
 
-        List<AppointmentBooking> pending =
-                appointmentRepo.findByStatus(AppointmentStatus.CANCEL_PENDING);
-
-        for (AppointmentBooking appointment : pending) {
-            try {
-                appointmentService.performCancellation(appointment);
-                log.info("Recovered cancellation for appointment: {}", appointment.getAppointmentId());
-            } catch (Exception e) {
-                log.error("Retry failed for appointment {}", appointment.getAppointmentId(), e);
-            }
+    private void recover(java.util.UUID id) {
+        try {
+            var booking = appointmentRepo.findById(id).orElseThrow();
+            if (booking.getStatus() != AppointmentStatus.CANCEL_PENDING || booking.getPayment() == null) return;
+            payments.submitRefund(booking.getPayment().getReceiptId(), false);
+            appointmentService.finishRefundedCancellation(id);
+        } catch (RuntimeException failure) {
+            log.error("Cancellation recovery failed for {}", id, failure);
         }
     }
 }

@@ -55,5 +55,6 @@ public class AppointmentSlot {
     private SlotStatus status;
 
     @OneToMany(mappedBy = "slot", fetch = FetchType.LAZY)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private List<AppointmentBooking> appointments = new ArrayList<>();
 }

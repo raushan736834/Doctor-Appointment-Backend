@@ -14,8 +14,6 @@ import com.harsh.AppointDoctor.Repo.DoctorProfileRepo;
 import com.harsh.AppointDoctor.Repo.UserProfileRepo;
 import com.harsh.AppointDoctor.Repo.UserRepo;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -61,7 +59,7 @@ public class AuthService {
             if (doctor != null) {
                 String doctorId = doctor.getDoctorId();
                 String accountStatus = doctor.getAccountStatus().name();
-                int consultationFees = doctor.getProfessional().getConsultationFees();
+                int consultationFees = doctor.getProfessional() == null ? 0 : doctor.getProfessional().getConsultationFees();
                 DoctorInfoResponse doctorInfoResponse = new DoctorInfoResponse(
                         user.getEmail(),
                         fullName,
@@ -107,10 +105,7 @@ public class AuthService {
             doctorProfile.setDoctorName(savedUser.getFirstName()+" "+savedUser.getLastName());
             doctorProfileRepo.save(doctorProfile);
             Doctor doctor = new Doctor();
-            String generatedId = doctor.getDoctorId() == null || doctor.getDoctorId().isEmpty()
-                    ? UUID.randomUUID().toString()
-                    : doctor.getDoctorId();
-            doctor.setDoctorId(generatedId);
+            doctor.setDoctorId(doctorProfile.getId());
             doctor.setEmail(user.getEmail());
             doctor.setFirstName(user.getFirstName());
             doctor.setLastName(user.getLastName());
@@ -130,61 +125,42 @@ public class AuthService {
     }
 
 
-    public void addOtp(Users user, int otp) {
-        Users usersOptional = repo.findByEmail(user.getEmail());
-        if (usersOptional != null) {
-            String userOldPassword = usersOptional.getPassword();
-            String userFirstName = usersOptional.getFirstName();
-            String userLastName = usersOptional.getLastName();
+    @Autowired
+    private org.springframework.data.redis.core.StringRedisTemplate recovery;
 
-            user.setPassword(userOldPassword);
-            user.setFirstName(userFirstName);
-            user.setLastName(userLastName);
-            user.setOtp(otp);
-            repo.save(user);
+    public boolean issueOtp(String email, int otp) {
+        if (email == null || !userExistence(email)) return false;
+        var redis = recovery.opsForValue();
+        if (!Boolean.TRUE.equals(redis.setIfAbsent("otp:limit:" + email, "1", java.time.Duration.ofMinutes(1)))) {
+            return false;
         }
+        redis.set("otp:code:" + email, Integer.toString(otp), java.time.Duration.ofMinutes(5));
+        return true;
     }
 
-    public ResponseEntity<ApiResponse<?>> validateOtp(Users user) {
-        Users usersOptional = repo.findByEmail(user.getEmail());
-        if (usersOptional != null){
-            if (user.getOtp() == usersOptional.getOtp()){
-                return new ResponseEntity<>(ApiResponse.success(null,"OTP Matched",200), HttpStatus.OK);
-            } else
-                return new ResponseEntity<>(ApiResponse.error("Wrong Otp",417),HttpStatus.EXPECTATION_FAILED);
-        } else {
-            return new ResponseEntity<>(ApiResponse.error("Unauthorised user",401),HttpStatus.UNAUTHORIZED);
+    public String verifyOtp(Users user) {
+        String email = user.getEmail();
+        String code = recovery.opsForValue().getAndDelete("otp:code:" + email);
+        if (!Integer.toString(user.getOtp()).equals(code)) throw new IllegalArgumentException("Invalid code");
+        String grant = UUID.randomUUID().toString();
+        recovery.opsForValue().set("otp:grant:" + grant, email, java.time.Duration.ofMinutes(5));
+        return grant;
+    }
+
+    @Transactional
+    public void resetPassword(Users input, String grant) {
+        if (grant == null || input.getEmail() == null || input.getPassword() == null ||
+                input.getPassword().isBlank() ||
+                !input.getEmail().equals(recovery.opsForValue().getAndDelete("otp:grant:" + grant))) {
+            throw new IllegalArgumentException("Invalid recovery request");
         }
+        Users user = repo.findByEmail(input.getEmail());
+        if (user == null) throw new IllegalArgumentException();
+        user.setPassword(encoder.encode(input.getPassword()));
+        user.setOtp(0);
+        jwtService.invalidateAllRefreshTokensForUser(user.getEmail());
     }
 
-    public ResponseEntity<ApiResponse<?>> updatePassword(Users user) {
-        Users usersOptional = repo.findByEmail(user.getEmail());
-        if (usersOptional != null){
-            String userFirstName = usersOptional.getFirstName();
-            String userLastName = usersOptional.getLastName();
-
-            user.setFirstName(userFirstName);
-            user.setLastName(userLastName);
-            user.setPassword(encoder.encode(user.getPassword()));
-            user.setOtp(0);
-            repo.save(user);
-            return new ResponseEntity<>(ApiResponse.success(null,"Password Updated",200),HttpStatus.OK);
-        } else
-            return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
-    }
-
-//    public ResponseEntity<ApiResponse<?>> getUserById(String email) {
-//        Users userOptional = repo.findByEmail(email);
-//        if (userOptional != null){
-//            String firstName = userOptional.getFirstName();
-//            String lastName = userOptional.getLastName();
-//
-//            String fullName = firstName +" "+ lastName;
-//            return new ResponseEntity<>(ApiResponse.success(fullName,),HttpStatus.OK);
-//        } else {
-//            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
-//        }
-//    }
     public void changePassword(String email, String oldPassword, String newPassword) {
         Users user = repo.findByEmail(email);
         if (user == null)
@@ -196,5 +172,6 @@ public class AuthService {
 
         user.setPassword(encoder.encode(newPassword));
         repo.save(user);
+        jwtService.invalidateAllRefreshTokensForUser(email);
     }
 }

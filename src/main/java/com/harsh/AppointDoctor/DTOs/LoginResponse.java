@@ -1,6 +1,5 @@
 package com.harsh.AppointDoctor.DTOs;
 
-import com.harsh.AppointDoctor.Enums.AccountStatus;
 import com.harsh.AppointDoctor.Enums.Role;
 import lombok.*;
 

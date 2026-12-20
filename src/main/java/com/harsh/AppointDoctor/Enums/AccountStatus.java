@@ -8,6 +8,7 @@ public enum AccountStatus {
     CLINIC,
     DOCUMENT,
     PENDING,
+    REJECTED,
     BLOCKED,
     VERIFIED,
     COMPLETE

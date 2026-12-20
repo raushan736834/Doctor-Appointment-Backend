@@ -8,7 +8,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -45,11 +44,10 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOriginPatterns(List.of(
-                "http://localhost:*",
                 FRONTEND_URL
         ));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key"));
         config.setExposedHeaders(List.of("Authorization", "Set-Cookie"));
         config.setAllowCredentials(true);
 
@@ -63,28 +61,41 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
         return httpSecurity
                 .csrf(AbstractHttpConfigurer::disable)
-                .cors(Customizer.withDefaults())
+                .exceptionHandling(errors -> errors.authenticationEntryPoint((req, res, error) -> {
+                    res.setStatus(401);
+                    res.setContentType("application/json");
+                    res.getWriter().write("{\"success\":false,\"errorCode\":\"LOGIN_REQUIRED\"}");
+                }))
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(request -> request
+                                .requestMatchers(HttpMethod.POST, "/webhook/razorpay").permitAll()
+                                .requestMatchers("/auth/change-password").authenticated()
+                                .requestMatchers("/api/public/onboarding/bulk", "/api/doctors/saveAllDoctors",
+                                        "/api/user/addDoctor", "/api/user/saveAll", "/api/user/saveAllSpecialist").hasRole("ADMIN")
+                                .requestMatchers("/api/notifications/**").authenticated()
                                 .requestMatchers(HttpMethod.GET, "/api/slots/**").permitAll()
                                 .requestMatchers(HttpMethod.POST, "/api/slots/lock").hasAnyRole("USER","DOCTOR","ADMIN")
-                        .requestMatchers("/ws/**","/auth/**","/api/public/**","/document","/api/notifications/**").permitAll()
-//                                 Role-based restrictions
-                        .requestMatchers("/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/user/**","/api/user/**","/api/payment","/appointment/user/**","/api/ratings/**").hasAnyRole("USER", "ADMIN") // both roles can access
-                        .requestMatchers("/api/doctors/**","/appointment/doctor/**").hasAnyRole("DOCTOR","ADMIN")
-                        .requestMatchers("/appointment/common/**").hasAnyRole("USER","DOCTOR","ADMIN")
-                        .anyRequest()
-                        .authenticated()
+                                .requestMatchers("/ws/**", "/auth/login", "/auth/signup", "/auth/forget", "/auth/forget/verify",
+                                        "/auth/reset", "/auth/logout", "/auth/refresh-token", "/auth/me",
+                                        "/api/public/**", "/document").permitAll()
+                                .requestMatchers("/actuator/**").hasRole("ADMIN")
+                                .requestMatchers("/admin/**", "/api/doctors/onboarding").hasRole("ADMIN")
+                                .requestMatchers("/user/**","/api/user/**","/api/payment/**","/appointment/user/**","/api/ratings/**").hasAnyRole("USER", "ADMIN") // both roles can access
+                                .requestMatchers(HttpMethod.PUT, "/api/doctors/updatePersonalInfo", "/api/doctors/updateProfessionalInfo",
+                                        "/api/doctors/updateEducation", "/api/doctors/updateClinicInfo").hasRole("DOCTOR")
+                                .requestMatchers("/api/doctor/**", "/api/doctors/**","/appointment/doctor/**").hasAnyRole("DOCTOR","ADMIN")
+                                .requestMatchers("/appointment/common/**").hasAnyRole("USER","DOCTOR","ADMIN")
+                                .anyRequest()
+                                .authenticated()
                 ) // Require authentication for all other endpoints
 
-//                .httpBasic(Customizer.withDefaults())
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)) // Stateless authentication
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 
-//    Authentication Provider
+    //    Authentication Provider
     @Bean
     public AuthenticationProvider authenticationProvider(UserDetailsService userDetailsService,
                                                          PasswordEncoder passwordEncoder) {

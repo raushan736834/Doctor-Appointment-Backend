@@ -9,7 +9,6 @@ import com.harsh.AppointDoctor.Repo.DoctorOnboardingRepo.DoctorRepo;
 import com.harsh.AppointDoctor.Repo.DoctorProfileRepo;
 import com.harsh.AppointDoctor.Repo.SpecialistRepo;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -46,7 +45,7 @@ public class DoctorProfileService {
     }
 
     public List<Doctor> searchDoctorDetails(String keyword) {
-        return doctorRepo.searchDoctorDetails(keyword);
+        return doctorRepo.searchDoctorDetails(keyword).stream().filter(d -> d.getAccountStatus() == com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE).toList();
     }
 
     public DoctorProfile getDoctorBySpecializationAndId(DoctorProfile doctor) {
@@ -54,7 +53,8 @@ public class DoctorProfileService {
     }
 
     public Doctor getDoctorById(String doctorId) {
-        return doctorRepo.findByDoctorIdIgnoreCase(doctorId);
+        Doctor d = doctorRepo.findByDoctorIdIgnoreCase(doctorId);
+        return d != null && d.getAccountStatus() == com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE ? d : null;
     }
 
     public List<String> getAllSpecialization() {
@@ -65,8 +65,12 @@ public class DoctorProfileService {
         return doctorRepository.findByEmail(email);
     }
 
+    private final RedisService redisService;
+
     public List<Specialist> saveAllSpecialist(List<Specialist> specialists) {
-        return specialistRepo.saveAll(specialists);
+        var saved = specialistRepo.saveAll(specialists);
+        redisService.invalidateSpecialists();
+        return saved;
     }
 
     public List<String> getDistinctCities() {

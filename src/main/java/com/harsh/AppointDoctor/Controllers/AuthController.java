@@ -11,7 +11,6 @@ import com.harsh.AppointDoctor.Repo.UserRepo;
 import com.harsh.AppointDoctor.Services.JWTService;
 import com.harsh.AppointDoctor.Services.MailService;
 import com.harsh.AppointDoctor.Services.AuthService;
-import com.harsh.AppointDoctor.Services.RefreshTokenService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,11 +23,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.*;
-import java.util.Map;
 import static com.harsh.AppointDoctor.Utility.OtpGenerator.generateSixDigitOtp;
 
 @RestController
-@CrossOrigin
 @RequestMapping("/auth")
 @RequiredArgsConstructor
 @Slf4j
@@ -36,7 +33,6 @@ public class AuthController {
 
     private final AuthService service;
     private final JWTService jwtUtil;
-    private final RefreshTokenService refreshTokenService;
     private final MailService mailService;
     private final DoctorRepo doctorRepo;
     private final UserRepo userRepo;
@@ -80,13 +76,20 @@ public class AuthController {
     }
 
     @PostMapping("/signup")
-    public ResponseEntity<ApiResponse<?>> register(@RequestBody Users user) {
+    public ResponseEntity<ApiResponse<?>> register(@jakarta.validation.Valid @RequestBody Users user) {
+        checkNewPassword(user.getPassword());
+        if (user.getRoles() != null && (user.getRoles().isEmpty() || user.getRoles().stream().anyMatch(java.util.Objects::isNull)))
+            throw new IllegalArgumentException();
         try {
             boolean emailValidationResponse = service.userExistence(user.getEmail());
             if (emailValidationResponse) {
                 return new ResponseEntity<>(ApiResponse.error("Email already in use",409), HttpStatus.CONFLICT);
             }
             // Add the user
+            if (user.getRoles() != null && user.getRoles().contains(Role.ADMIN)) {
+                return ResponseEntity.status(403).body(ApiResponse.error("Access denied", 403));
+            }
+            user.setOtp(0);
             service.register(user);
             mailService.sendSimpleEmail(user.getEmail(), "Welcome to Appoint Doctor",
                     "Thank you for registering!");
@@ -99,7 +102,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<ApiResponse<?>> login(@RequestBody LoginRequest loginRequest, HttpServletResponse response) {
+    public ResponseEntity<ApiResponse<?>> login(@jakarta.validation.Valid @RequestBody LoginRequest loginRequest, HttpServletResponse response) {
         try {
             Authentication authentication = authManager.authenticate(
                     new UsernamePasswordAuthenticationToken(loginRequest.getEmail(), loginRequest.getPassword())
@@ -183,29 +186,33 @@ public class AuthController {
 
 
     @PostMapping("/forget")
-    public ResponseEntity<ApiResponse<?>> forgetPassword(@RequestBody Users user){
-        boolean emailValidationResponse = service.userExistence(user.getEmail());
-        if (emailValidationResponse) {
-            int otp = generateSixDigitOtp();
-            mailService.sendSimpleEmail(user.getEmail(), "Appoint Doctor - Recover Your Account",
-                    "Otp for recovering account: "+ otp);
-            service.addOtp(user,otp);
-            return new ResponseEntity<>(ApiResponse.success(null,"Account Recovered",200),HttpStatus.OK);
-        }else {
-            return new ResponseEntity<>(ApiResponse.error("Email not found",404), HttpStatus.NOT_FOUND);
+    public ResponseEntity<ApiResponse<?>> forgetPassword(@jakarta.validation.Valid @RequestBody Users user){
+        int otp = generateSixDigitOtp();
+        if (service.issueOtp(user.getEmail(), otp)) {
+            mailService.sendSimpleEmail(user.getEmail(), "Recover your account", "Your one-time code is " + otp);
         }
+        return ResponseEntity.ok(ApiResponse.success(null, "Check your email for a code", 200));
     }
 
     @PostMapping("/forget/verify")
-    public ResponseEntity<ApiResponse<?>> validateOTP(@RequestBody Users user){
-        return service.validateOtp(user);
+    public ResponseEntity<?> validateOTP(@jakarta.validation.Valid @RequestBody Users user, HttpServletResponse response) {
+        Cookie grant = new Cookie("resetGrant", service.verifyOtp(user));
+        grant.setHttpOnly(true);
+        grant.setSecure(true);
+        grant.setPath("/auth/reset");
+        grant.setAttribute("SameSite", "Strict");
+        grant.setMaxAge(300);
+        response.addCookie(grant);
+        return ResponseEntity.ok(ApiResponse.success(null, "Code verified", 200));
     }
 
     @PostMapping("/reset")
-    public ResponseEntity<ApiResponse<?>> resetPassword(@RequestBody Users user){
-        return service.updatePassword(user);
+    public ResponseEntity<?> resetPassword(@jakarta.validation.Valid @RequestBody Users user,
+                                           @CookieValue(value = "resetGrant", required = false) String grant) {
+        checkNewPassword(user.getPassword());
+        service.resetPassword(user, grant);
+        return ResponseEntity.ok(ApiResponse.success(null, "Password updated", 200));
     }
-
 
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<?>> logout(HttpServletRequest request, HttpServletResponse response) {
@@ -256,7 +263,7 @@ public class AuthController {
 
         try {
             // Validate refresh token
-            if (!jwtUtil.validateRefreshToken(refreshToken)) {
+            if (!jwtUtil.consumeRefreshToken(refreshToken)) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(ApiResponse.error( "Invalid or expired refresh token",401));
             }
@@ -269,8 +276,7 @@ public class AuthController {
             // Optionally generate new refresh token (token rotation)
             String newRefreshToken = jwtUtil.generateRefreshToken(email);
 
-            // Invalidate old refresh token
-            jwtUtil.invalidateRefreshToken(refreshToken);
+
 
             // Set new refresh token cookie
             Cookie newRefreshCookie = new Cookie("refreshToken", newRefreshToken);
@@ -289,23 +295,23 @@ public class AuthController {
         }
     }
 
+    private static void checkNewPassword(String password) {
+        if (password == null || password.isBlank() || password.length() < 8 ||
+                password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
+            throw new IllegalArgumentException();
+    }
+
     @PutMapping("/change-password")
     public ResponseEntity<ApiResponse<?>> changePassword(
-            @RequestBody ChangePasswordRequest request,
-            @RequestHeader("Authorization") String authHeader) {
-
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.error("Invalid or missing token",401));
-        }
-
-        String token = authHeader.substring(7);
-        String email = jwtUtil.extractEmail(token);
-
+            @jakarta.validation.Valid @RequestBody ChangePasswordRequest request,
+            org.springframework.security.core.Authentication authentication) {
+        String email = authentication.getName();
+        checkNewPassword(request.getNewPassword());
         try {
             service.changePassword(email, request.getOldPassword(), request.getNewPassword());
             return ResponseEntity.ok(ApiResponse.success(null,"Password changed successfully",200));
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ApiResponse.error(e.getMessage(),400));
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ApiResponse.error("Request could not be completed",400));
         } catch (Exception e){
             throw new RuntimeException(e.getMessage());
         }

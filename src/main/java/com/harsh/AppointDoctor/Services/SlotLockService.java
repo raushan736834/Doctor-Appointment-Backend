@@ -47,14 +47,27 @@ public class SlotLockService {
                 slot.getSlotTime()
         );
 
-        String lockedBy = redisTemplate.opsForValue().get(redisKey);
-
-        // 🔐 Only owner can unlock
-        if (userEmail.equals(lockedBy)) {
-            redisTemplate.delete(redisKey);
+        var release = new org.springframework.data.redis.core.script.DefaultRedisScript<>(
+                "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
+                Long.class);
+        Runnable unlock = () -> redisTemplate.execute(release, java.util.List.of(redisKey), userEmail);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            try {
+                                unlock.run();
+                            } catch (org.springframework.dao.DataAccessException failure) {
+                                org.slf4j.LoggerFactory.getLogger(SlotLockService.class)
+                                        .warn("Lock release failed after commit, waiting for expiry");
+                            }
+                        }
+                    });
+        } else {
+            unlock.run();
         }
     }
-
 
     private String key(String doctorId, LocalDate date, LocalTime time) {
         return "slot:lock:" + doctorId + ":" + date + ":" + time;

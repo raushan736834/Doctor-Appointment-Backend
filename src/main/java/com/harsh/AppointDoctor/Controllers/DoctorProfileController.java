@@ -20,6 +20,7 @@ public class DoctorProfileController {
 
     @GetMapping("/{email}")
     public ResponseEntity<ApiResponse<?>> fetchDoctorProfile(@PathVariable String email) {
+        com.harsh.AppointDoctor.Utility.CurrentPatient.requireOwner(email);
         DoctorProfile doctors = doctorService.getDoctorData(email);
         if (doctors == null) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
@@ -45,7 +46,7 @@ public class DoctorProfileController {
             List<DoctorProfile> savedDoctors = doctorService.saveAllDoctors(doctors);
             return new ResponseEntity<>(ApiResponse.success(savedDoctors,"",201), HttpStatus.CREATED);
         } catch (Exception e) {
-            return new ResponseEntity<>(ApiResponse.error(e.getMessage(),500), HttpStatus.INTERNAL_SERVER_ERROR);
+            return new ResponseEntity<>(ApiResponse.error("Request could not be completed",500), HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -58,7 +59,7 @@ public class DoctorProfileController {
             }else
                 return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
         }catch (Exception e){
-            return new ResponseEntity<>(ApiResponse.error(e.getMessage(),500),HttpStatus.INTERNAL_SERVER_ERROR);
+            return new ResponseEntity<>(ApiResponse.error("Request could not be completed",500),HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 

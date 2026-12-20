@@ -16,6 +16,8 @@ public class ContactUsService {
 
     @Transactional
     public ContactUs contactUs(ContactUs details) {
+        details.setId(0);
+        details.setResolved(false);
         details = contactUsRepo.save(details);
 
         mailService.sendSimpleEmail("try.harsh95@gmail.com", details.getSubject(),

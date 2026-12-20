@@ -6,7 +6,9 @@ import lombok.Data;
 
 @Data
 public class AppointmentBookingRequest {
+    @jakarta.validation.constraints.NotBlank
     private String slotId;
+    @jakarta.validation.constraints.NotNull
     private AppointmentBooking formData;
     private Payment payment;
 }

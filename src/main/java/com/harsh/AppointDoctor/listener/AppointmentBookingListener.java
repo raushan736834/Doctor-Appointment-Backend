@@ -36,7 +36,6 @@ public class AppointmentBookingListener {
                 event.appointmentDate(),
                 event.appointmentTime()
         );
-//        email for patient and doctor both
         emailService.sendSimpleEmail(
                 event.userEmail(),
                 "Appointment Booked Successfully",

@@ -15,11 +15,9 @@ import java.util.List;
 @AllArgsConstructor
 public class Doctor {
     @Id
-//    @UuidGenerator
     private String doctorId;
     @Lob
     private byte[] profileImage;
-//    private String profileImage;
     @Column(name = "email", nullable = false, unique = true)
     private String email;
     private String firstName;
@@ -33,6 +31,11 @@ public class Doctor {
     private String pincode;
     @Enumerated(EnumType.STRING)
     private AccountStatus accountStatus;
+    @com.fasterxml.jackson.annotation.JsonIgnore private String reviewId;
+    @com.fasterxml.jackson.annotation.JsonIgnore @Column(length=1000) private String rejectionReason;
+    @com.fasterxml.jackson.annotation.JsonIgnore private String reviewedBy;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Long reviewedAt;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Long submittedAt;
 
     @Column(nullable = false)
     private double averageRating = 0.0;
@@ -54,5 +57,6 @@ public class Doctor {
 
     @OneToMany(mappedBy = "doctor", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @ToString.Exclude
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private List<DoctorDocument> documents = new ArrayList<>();
 }

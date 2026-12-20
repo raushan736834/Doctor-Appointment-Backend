@@ -13,6 +13,7 @@ public class ContactUs {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private int id;
+    private boolean resolved = false;
 
     private String email;
     private String name;

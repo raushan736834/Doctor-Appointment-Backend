@@ -19,7 +19,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -27,7 +26,6 @@ import java.time.LocalTime;
 import java.util.List;
 
 @RestController
-@CrossOrigin
 @RequiredArgsConstructor
 @RequestMapping("/api/public/")
 @Slf4j
@@ -48,7 +46,7 @@ public class PublicController {
 
         try {
             List<Specialist> specialists =
-                    redisService.get("all_specialist", new TypeReference<List<Specialist>>() {});
+                    redisService.get(RedisService.SPECIALISTS, new TypeReference<List<Specialist>>() {});
 
             if (specialists != null) {
                 return ResponseEntity.ok(ApiResponse.success(specialists, "", 200));
@@ -60,7 +58,7 @@ public class PublicController {
         List<Specialist> data = repo.findAllByOrderBySpecialistAsc();
 
         try {
-            redisService.set("all_specialist", data, 300L);
+            redisService.set(RedisService.SPECIALISTS, data, 300L);
         } catch (Exception e) {
             log.error("Redis set failed: {}", e.getMessage());
         }
@@ -103,15 +101,15 @@ public class PublicController {
             List<DoctorProfile> doctors = doctorService.searchDoctorsByCityAndSpecialist(city, specialist);
             return ResponseEntity.ok(ApiResponse.success(doctors,"",200));
         } catch (Exception e) {
-            return new ResponseEntity<>(ApiResponse.error(e.getMessage(),500),HttpStatus.INTERNAL_SERVER_ERROR);
+            return new ResponseEntity<>(ApiResponse.error("Request could not be completed",500),HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 
 
     @GetMapping("/booked-slots")
     public ResponseEntity<ApiResponse<List<LocalTime>>> getBookedSlots(@RequestParam String doctorId,
-                                                          @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-                                                          LocalDate date) {
+                                                                       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                                                                       LocalDate date) {
         List<LocalTime> bookedSlots = appointmentService.getBookedSlots(doctorId,date);
         return ResponseEntity.ok(ApiResponse.success(bookedSlots,"",200));
     }

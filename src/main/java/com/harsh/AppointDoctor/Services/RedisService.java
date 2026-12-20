@@ -3,7 +3,6 @@ package com.harsh.AppointDoctor.Services;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.harsh.AppointDoctor.config.RedisConfig;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
@@ -15,6 +14,17 @@ import java.util.concurrent.TimeUnit;
 public class RedisService {
 
     private final RedisTemplate<String, String> redisTemplate;
+
+    public static final String SPECIALISTS = "all_specialist";
+
+    public void invalidateSpecialists() {
+        try {
+            redisTemplate.delete(SPECIALISTS);
+        } catch (org.springframework.dao.DataAccessException failure) {
+            org.slf4j.LoggerFactory.getLogger(RedisService.class)
+                    .warn("Specialist cache invalidation failed. Cached data will expire in five minutes.");
+        }
+    }
 
     public <T> T get(String key, TypeReference<T> typeRef) {
         try {

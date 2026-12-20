@@ -28,8 +28,9 @@ public class DoctorService {
     private final DoctorRepo doctorRepo;
     private final ModelMapper modelMapper;
 
+    @Transactional
     public void saveBasicDetails(Doctor doctor, String email) {
-        Doctor existingDoctor = doctorRepo.findByEmail(email);
+        Doctor existingDoctor = editable(email);
         if (existingDoctor != null) {
             existingDoctor.setAccountStatus(AccountStatus.PERSONAL);
             existingDoctor.setPhone(doctor.getPhone());
@@ -48,8 +49,9 @@ public class DoctorService {
         }
     }
 
+    @Transactional
     public void addProfessionalDetails(DoctorProfessional professional, String email) {
-        Doctor existingDoctor = doctorRepo.findByEmail(email);
+        Doctor existingDoctor = editable(email);
         if (existingDoctor == null) {
             throw new RuntimeException("Doctor not found");
         }
@@ -57,7 +59,8 @@ public class DoctorService {
         // if already exists, update it instead of insert
         DoctorProfessional existingProf = existingDoctor.getProfessional();
         if (existingProf != null) {
-            professional.setId(existingProf.getId()); // ensure update
+            org.springframework.beans.BeanUtils.copyProperties(professional, existingProf, "id", "doctor");
+            professional = existingProf; // ensure update
         }
         existingDoctor.setAccountStatus(AccountStatus.PROFESSIONAL);
         professional.setDoctor(existingDoctor);
@@ -66,23 +69,26 @@ public class DoctorService {
 
     }
 
+    @Transactional
     public void addEducationalDetails(List<DoctorEducation> educations, String email) {
-        Doctor existingDoctor = doctorRepo.findByEmail(email);
+        Doctor existingDoctor = editable(email);
         if (existingDoctor == null) {
             throw new RuntimeException("Doctor not found");
         }
         existingDoctor.setAccountStatus(AccountStatus.EDUCATION);
+        existingDoctor.getDoctorEducation().clear();
+        educations.forEach(edu -> edu.setId(null));
         educations.forEach(edu -> edu.setDoctor(existingDoctor));
         existingDoctor.getDoctorEducation().addAll(educations);
 
         doctorRepo.save(existingDoctor);
     }
 
+    @Transactional
     public ApiResponse<?> addDocuments(List<MultipartFile> files, String email) {
         // Use the custom query to fetch the doctor with documents
         try {
-            Doctor existingDoctor = doctorRepo.findByEmailWithDocuments(email)
-                    .orElseThrow(() -> new RuntimeException("Doctor not found"));
+            Doctor existingDoctor = editable(email);
 
             List<DoctorDocument> existingDocs = existingDoctor.getDocuments();
 
@@ -119,7 +125,7 @@ public class DoctorService {
     @Transactional
     public ApiResponse<?> addClinicInfos(DoctorClinicInfo clinicInfos, String email) {
         try {
-            Doctor doctor = doctorRepo.findByEmail(email);
+            Doctor doctor = editable(email);
             if (doctor == null) {
                 throw new RuntimeException("Doctor not found");
             }
@@ -145,13 +151,13 @@ public class DoctorService {
                     existingClinicInfo.getOperatingHours().clear();
                     existingClinicInfo.getOperatingHours().addAll(clinicInfos.getOperatingHours());
                 }
-                System.out.println(existingClinicInfo);
+
             } else {
                 // CREATE new clinic info
                 clinicInfos.setDoctor(doctor);
                 doctor.setClinicInfos(clinicInfos);
             }
-            System.out.println(doctor);
+
             doctor.setAccountStatus(AccountStatus.CLINIC);
             doctorRepo.save(doctor);
             return ApiResponse.success(null,"Clinic Details Added Successfully", 201);
@@ -161,14 +167,38 @@ public class DoctorService {
         }
     }
 
+    @Transactional
     public void reviewAccount(String email) {
-        Doctor existingDoctor  = doctorRepo.findByEmail(email);
+        Doctor existingDoctor  = editable(email);
         if (existingDoctor == null){
             throw new RuntimeException("Doctor not found");
         }
-        System.out.println("here");
+
+        if (existingDoctor.getProfessional()==null || existingDoctor.getClinicInfos()==null ||
+                existingDoctor.getDoctorEducation().isEmpty() || !hasRequiredDocuments(existingDoctor))
+            throw new IllegalStateException("Incomplete application");
+        existingDoctor.setReviewId(UUID.randomUUID().toString());
+        existingDoctor.setSubmittedAt(System.currentTimeMillis());
+        existingDoctor.setRejectionReason(null);
+        existingDoctor.setReviewedAt(null);
+        existingDoctor.setReviewedBy(null);
         existingDoctor.setAccountStatus(AccountStatus.PENDING);
         doctorRepo.save(existingDoctor);
+    }
+
+    public static boolean hasRequiredDocuments(Doctor doctor) {
+        return doctor.getDocuments().stream()
+                .filter(doc -> doc.getFileData()!=null && doc.getFileData().length>0)
+                .map(DoctorDocument::getFileName).collect(java.util.stream.Collectors.toSet())
+                .containsAll(List.of("medicalLicense","boardCertificate","malpracticeInsurance"));
+    }
+
+    private Doctor editable(String email) {
+        Doctor d = doctorRepo.lockProfile(email).orElseThrow();
+        switch (d.getAccountStatus()) {
+            case REGISTERED, PERSONAL, PROFESSIONAL, EDUCATION, CLINIC, DOCUMENT -> { return d; }
+            default -> throw new IllegalStateException("Application locked");
+        }
     }
 
     public ResponseEntity<ApiResponse<DoctorPersonalProfileResponse>> getPersonalDetails(String email){
@@ -275,7 +305,6 @@ public class DoctorService {
             doctorDTO.setEducation(educationalResponses);
         }
 
-//        Map clinic info
         // Map clinic info
         DoctorClinicInfo clinicInfos = existingDoctor.getClinicInfos();
         if (clinicInfos != null) {
@@ -333,13 +362,21 @@ public class DoctorService {
         doctorRepo.saveAll(doctors);
     }
 
+    public void bindRegistration(DoctorOnboardingRequest request, String email) {
+        Doctor registered = doctorRepo.findByEmail(email);
+        if (registered == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Registration required");
+        }
+        request.setEmail(email);
+        request.setDoctorId(registered.getDoctorId());
+    }
+
     public Doctor saveDoctorOnboarding(DoctorOnboardingRequest request) {
         Doctor doctor = new Doctor();
         String generatedId = request.getDoctorId() == null || request.getDoctorId().isEmpty()
                 ? UUID.randomUUID().toString()
                 : request.getDoctorId();
         doctor.setDoctorId(generatedId);
-//        doctor.setProfileImage(request.getProfileImage());
         doctor.setEmail(request.getEmail());
         doctor.setFirstName(request.getFirstName());
         doctor.setLastName(request.getLastName());
@@ -406,8 +443,8 @@ public class DoctorService {
 
             doctor.setClinicInfos(clinic);
         } catch (Exception e) {
-            System.out.println(e.getMessage());
-            System.out.println(e.getLocalizedMessage());
+
+
             throw new RuntimeException(e);
         }
 
