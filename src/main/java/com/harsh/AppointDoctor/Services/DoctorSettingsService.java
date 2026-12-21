@@ -7,6 +7,8 @@ import com.harsh.AppointDoctor.Models.DoctorOnboarding.*;
 import com.harsh.AppointDoctor.Repo.DoctorOnboardingRepo.DoctorRepo;
 import com.harsh.AppointDoctor.Repo.UserRepo;
 import java.time.Year;
+import com.harsh.AppointDoctor.Models.CredentialReview;
+import com.harsh.AppointDoctor.Models.AdminEvent;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -19,6 +21,7 @@ import static org.springframework.http.HttpStatus.*;
 @RequiredArgsConstructor
 public class DoctorSettingsService {
     private final DoctorRepo doctors;
+    private final com.harsh.AppointDoctor.Repo.SpecialistRepo catalog;
     private final UserRepo users;
 
     private Doctor profile(String email) {
@@ -74,20 +77,108 @@ public class DoctorSettingsService {
         return bytes;
     }
 
-    public void professional(String email, Professional body) {
-        var p = profile(email).getProfessional();
-        if (p == null) throw new ResponseStatusException(CONFLICT);
-        p.setYearOfExp(body.yearOfExp());
-        p.setSpecialization(body.specialization());
-        p.setSubSpeciality(body.subSpeciality());
+    private final jakarta.persistence.EntityManager db;
+    private final com.fasterxml.jackson.databind.ObjectMapper mapper;
+
+    record Credentials(Integer specialistId,String specialization,String subSpeciality,String medicalCouncil,String yearOfExp) {}
+    private Credentials current(DoctorProfessional p){
+        return new Credentials(p.getCatalogEntry()==null?null:p.getCatalogEntry().getId(),p.getSpecialization(),
+                p.getSubSpeciality(),p.getMedicalCouncil(),p.getYearOfExp());
+    }
+    private Education currentEducation(Doctor d){
+        return new Education(d.getDoctorEducation().stream().map(e->new Degree(e.getSchoolName(),e.getDegreeName(),e.getCompletionYear()))
+                .sorted(Comparator.comparing(Degree::degreeName).thenComparing(Degree::schoolName).thenComparingInt(Degree::completionYear)).toList());
+    }
+    private String encode(Object value){
+        try{return mapper.writeValueAsString(value);}
+        catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalStateException(e);}
+    }
+    private boolean stage(String email,String section,Object before,Object after){
+        if(before.equals(after))return false;
+        var open=db.createQuery("from CredentialReview r where r.email=:email and r.section=:section and r.decision='PENDING'",CredentialReview.class)
+            .setParameter("email",email).setParameter("section",section).setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE).getResultList();
+        String proposal=encode(after);
+        for(var prior:open){
+            if(prior.getProposedJson().equals(proposal))return true;
+            prior.setDecision("SUPERSEDED");
+        }
+        var row=new CredentialReview();
+        row.setId(UUID.randomUUID().toString());
+        row.setSection(section);
+        row.setEmail(email);
+        row.setSubmittedAt(System.currentTimeMillis());
+        row.setPreviousJson(encode(before));
+        row.setProposedJson(proposal);
+        db.persist(row);
+        db.persist(new AdminEvent(email,"CREDENTIAL_SUBMITTED",row.getId()));
+        return true;
+    }
+    public boolean professional(String email,Professional body){
+        var p=profile(email).getProfessional();
+        if(p==null)throw new ResponseStatusException(CONFLICT);
+        var entry=p.getCatalogEntry()!=null && body.specialization().equals(p.getSpecialization())
+            ?p.getCatalogEntry():catalog.requireActive(body.specialization());
         p.setConsultationFees(body.consultationFees());
         p.setCurrentHospital(body.currentHospital());
-        p.setMedicalCouncil(body.medicalCouncil());
         p.setLanguageKnown(body.languageKnown());
+        return stage(email,"Professional",current(p),new Credentials(entry.getId(),entry.getSpecialist(),
+                body.subSpeciality(),body.medicalCouncil(),body.yearOfExp()));
+    }
+    public boolean education(String email,Education body){
+        var doctor=profile(email);
+        Set<Degree> seen=new HashSet<>();
+        for(var degree:body.education()){
+            if(degree.completionYear()>Year.now().getValue() || !seen.add(new Degree(
+                    degree.schoolName().strip().toLowerCase(Locale.ROOT),degree.degreeName().strip().toLowerCase(Locale.ROOT),
+                    degree.completionYear())))throw new ResponseStatusException(BAD_REQUEST);
+        }
+        var ordered=body.education().stream().map(e->new Degree(e.schoolName().strip(),e.degreeName().strip(),e.completionYear()))
+            .sorted(Comparator.comparing(Degree::degreeName).thenComparing(Degree::schoolName).thenComparingInt(Degree::completionYear)).toList();
+        return stage(email,"Education",currentEducation(doctor),new Education(ordered));
+    }
+    public List<CredentialReview> pending(int page){
+        if(page<0 || page>1000000)throw new ResponseStatusException(BAD_REQUEST);
+        return db.createQuery("from CredentialReview r where r.decision='PENDING' order by r.submittedAt,r.id",CredentialReview.class)
+            .setFirstResult(page*20).setMaxResults(20).getResultList();
+    }
+    public List<CredentialReview> mine(String email){
+        return db.createQuery("from CredentialReview r where r.email=:email order by r.submittedAt desc",CredentialReview.class)
+                .setParameter("email",email).setMaxResults(10).getResultList();
+    }
+    public void decide(String id,String actor,boolean approve,String reason){
+        var row=db.find(CredentialReview.class,id);
+        if(row==null)throw new ResponseStatusException(NOT_FOUND);
+        if(actor.equalsIgnoreCase(row.getEmail()))throw new ResponseStatusException(FORBIDDEN);
+        if(!approve && (reason==null || reason.isBlank()))throw new ResponseStatusException(BAD_REQUEST);
+        var doctor=profile(row.getEmail());
+        db.refresh(row,jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if(!"PENDING".equals(row.getDecision()))throw new ResponseStatusException(CONFLICT);
+        if(approve){
+            try{
+                if("Professional".equals(row.getSection())){
+                    var p=doctor.getProfessional();
+                    if(p==null || !row.getPreviousJson().equals(encode(current(p))))throw new ResponseStatusException(CONFLICT);
+                    var next=mapper.readValue(row.getProposedJson(),Credentials.class);
+                    var spec=catalog.requireActive(next.specialization());
+                    if(!spec.getId().equals(next.specialistId()))throw new ResponseStatusException(CONFLICT);
+                    p.setCatalogEntry(spec);
+                    p.setYearOfExp(next.yearOfExp());
+                    p.setMedicalCouncil(next.medicalCouncil());
+                    p.setSubSpeciality(next.subSpeciality());
+                }else{
+                    if(!row.getPreviousJson().equals(encode(currentEducation(doctor))))throw new ResponseStatusException(CONFLICT);
+                    applyEducation(doctor,mapper.readValue(row.getProposedJson(),Education.class));
+                }
+            }catch(com.fasterxml.jackson.core.JsonProcessingException ex){throw new IllegalStateException(ex);}
+        }
+        row.setDecision(approve?"APPROVED":"REJECTED");
+        row.setReviewer(actor);
+        row.setReason(reason);
+        row.setReviewedAt(System.currentTimeMillis());
+        db.persist(new AdminEvent(actor,"CREDENTIAL_"+row.getDecision(),id,reason));
     }
 
-    public void education(String email, Education body) {
-        Doctor doctor = profile(email);
+    private void applyEducation(Doctor doctor,Education body) {
         var rows = doctor.getDoctorEducation();
         Set<Degree> seen = new HashSet<>();
         int i = 0;

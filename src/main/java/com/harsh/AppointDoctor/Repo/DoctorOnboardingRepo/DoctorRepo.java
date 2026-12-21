@@ -26,10 +26,11 @@ public interface DoctorRepo extends JpaRepository<Doctor, String> {
     SELECT DISTINCT d FROM Doctor d 
     LEFT JOIN d.clinicInfos c 
     LEFT JOIN d.professional p
-    WHERE LOWER(CONCAT(d.firstName, ' ', d.lastName)) LIKE LOWER(CONCAT('%', :keyword, '%'))
-       OR LOWER(p.specialization) LIKE LOWER(CONCAT('%', :keyword, '%'))
+    LEFT JOIN p.catalogEntry spec
+    WHERE spec.active = true AND (LOWER(CONCAT(d.firstName, ' ', d.lastName)) LIKE LOWER(CONCAT('%', :keyword, '%'))
+       OR LOWER(spec.specialist) LIKE LOWER(CONCAT('%', :keyword, '%'))
        OR LOWER(c.clinicName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-       OR LOWER(d.city) LIKE LOWER(CONCAT('%', :keyword, '%'))
+       OR LOWER(c.clinicCity) LIKE LOWER(CONCAT('%', :keyword, '%')))
     """)
     List<Doctor> searchDoctorDetails(@Param("keyword") String keyword);
 

@@ -65,6 +65,30 @@ public class SlotController {
         return ResponseEntity.ok(ApiResponse.success(null,"Slot locked successfully", 200));
     }
 
+    public record Checkout(String slotId, String doctorId, String slotDate, String slotTime,
+                           String zone, long remainingMs) {}
+
+    @PostMapping("/checkout")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<?>> checkout(
+            @jakarta.validation.Valid @RequestBody SlotLockRequest request, Authentication patient) {
+        var slot = slotRepo.findById(request.getSlotId()).orElse(null);
+        if (slot != null && slot.getStatus() == SlotStatus.AVAILABLE
+                && slot.getDoctor().getAccountStatus() == com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE) {
+            var start = slot.getSlotDate().atTime(slot.getSlotTime()).atZone(clock.getZone()).toInstant();
+            long ttl = Math.min(lockService.remainingMillis(slot, patient.getName()),
+                    java.time.Duration.between(clock.instant(), start).toMillis());
+            if (ttl > 0) {
+                var checkout = new Checkout(slot.getSlotId(), slot.getDoctor().getDoctorId(),
+                        slot.getSlotDate().toString(), slot.getSlotTime().toString(), clock.getZone().getId(), ttl);
+                return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                        .body(ApiResponse.success(checkout, "Reservation verified", 200));
+            }
+        }
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error("Reservation unavailable", 409));
+    }
+
     @PostMapping("/unlock")
     public ResponseEntity<ApiResponse<?>> unlockSlot(
             @jakarta.validation.Valid @RequestBody SlotLockRequest req,

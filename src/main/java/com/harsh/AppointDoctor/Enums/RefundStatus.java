@@ -4,5 +4,6 @@ public enum RefundStatus {
     NOT_REQUIRED,
     INITIATED,
     COMPLETED,
-    FAILED
+    FAILED,
+    QUEUED
 }

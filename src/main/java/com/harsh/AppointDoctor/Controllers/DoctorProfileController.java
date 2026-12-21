@@ -1,4 +1,5 @@
 package com.harsh.AppointDoctor.Controllers;
+import com.harsh.AppointDoctor.DTOs.PublicDoctor;
 
 import com.harsh.AppointDoctor.DTOs.ApiResponse;
 import com.harsh.AppointDoctor.Models.DoctorProfile;
@@ -35,9 +36,9 @@ public class DoctorProfileController {
     }
 
     @GetMapping("/getAllDoctor")
-    public ResponseEntity<ApiResponse<List<DoctorProfile>>> getAll() {
+    public ResponseEntity<ApiResponse<List<PublicDoctor.Legacy>>> getAll() {
         List<DoctorProfile> list = doctorService.getAllDoctors();
-        return ResponseEntity.ok(ApiResponse.success(list,"",200));
+        return ResponseEntity.ok(ApiResponse.success(list.stream().map(PublicDoctor::legacy).toList(),"",200));
     }
 
     @PostMapping("/saveAll")

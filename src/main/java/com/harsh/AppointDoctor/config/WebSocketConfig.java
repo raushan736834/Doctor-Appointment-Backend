@@ -33,6 +33,28 @@ import java.util.Collections;
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JWTService jwtUtil;
+    private record Session(String email,long version) {}
+    private final java.util.Map<String,Session> sessions=new java.util.concurrent.ConcurrentHashMap<>();
+
+    @org.springframework.context.event.EventListener
+    public void disconnected(org.springframework.web.socket.messaging.SessionDisconnectEvent event) {
+        sessions.remove(event.getSessionId());
+    }
+
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        registration.interceptors(new ChannelInterceptor(){
+            @Override public Message<?> preSend(Message<?> message, MessageChannel channel) {
+                var headers=message.getHeaders();
+                if(org.springframework.messaging.simp.SimpMessageType.MESSAGE.equals(headers.get("simpMessageType"))) {
+                    var id=(String)headers.get("simpSessionId");
+                    var session=id==null?null:sessions.get(id);
+                    if(session==null || !jwtUtil.current(session.email(),session.version())) return null;
+                }
+                return message;
+            }
+        });
+    }
 
     @Value("${cors.allowed-origins}")
     private String[] allowedOrigins;
@@ -86,14 +108,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                             String tokenType = jwtUtil.extractTokenType(token);
 
                             // Validate token type and expiration
-                            if ("access".equals(tokenType) && !jwtUtil.isTokenExpired(token)) {
+                            long version=jwtUtil.sessionVersion(token);
+                            if ("access".equals(tokenType) && !jwtUtil.isTokenExpired(token) && jwtUtil.current(email,version)) {
+                                sessions.put(accessor.getSessionId(),new Session(email,version));
                                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                                         email,
                                         null,
                                         Collections.singletonList(new SimpleGrantedAuthority("ROLE_USER")));
 
                                 accessor.setUser(authentication);
-                                log.info("WebSocket authenticated for user: {}", email);
+
                             } else {
                                 log.warn("WebSocket authentication failed: Invalid token type or token expired");
                             }
@@ -105,6 +129,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                     }
                 }
 
+                if (StompCommand.CONNECT.equals(accessor.getCommand()) && !sessions.containsKey(accessor.getSessionId()))
+                    throw new org.springframework.security.access.AccessDeniedException("Authentication required");
                 if (accessor != null && StompCommand.SUBSCRIBE.equals(accessor.getCommand())
                         && (accessor.getUser() == null || !"/user/queue/notifications".equals(accessor.getDestination()))) {
                     throw new org.springframework.security.access.AccessDeniedException("Invalid subscription");

@@ -34,4 +34,10 @@ public class Payment {
     @JsonBackReference
     @JoinColumn(name = "appointment_id")
     private AppointmentBooking appointmentBooking;
+
+    public boolean canRequestFullRefund() {
+        return appointmentBooking!=null && refundStatus==RefundStatus.NOT_REQUIRED && refundId==null
+                && paymentId!=null && paymentId.matches("pay_[a-zA-Z0-9]+")
+                && capturedAtMs!=null && capturedAtMs>0 && amountPaise!=null && amountPaise>0;
+    }
 }

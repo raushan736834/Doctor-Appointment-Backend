@@ -46,7 +46,7 @@ public class CommonAppointmentService {
     @Transactional
     public AppointmentStatus cancelAppointment(AppointmentDTO dto, Authentication authentication) {
 
-        AppointmentBooking appointment = appointmentRepo.lockById(dto.appointmentId())
+        AppointmentBooking appointment = appointmentRepo.lockById(dto.getAppointmentId())
                 .orElseThrow(() -> new IllegalArgumentException("Appointment not found"));
 
         String cancelledBy = resolveCancellationRole(authentication, appointment);
@@ -61,7 +61,7 @@ public class CommonAppointmentService {
             throw new IllegalStateException("Cancellation requires at least 24 hours notice");
         }
         appointment.setCancelledBy(cancelledBy);
-        appointment.setReason(dto.reason());
+        appointment.setReason(dto.getReason());
 
         if ("ONLINE".equalsIgnoreCase(appointment.getSelectedPayment())) {
             Payment payment = appointment.getPayment();
@@ -143,7 +143,7 @@ public class CommonAppointmentService {
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
         String userEmail = principal.getUsername();
 
-        AppointmentBooking booking = appointmentRepo.lockById(req.appointmentId())
+        AppointmentBooking booking = appointmentRepo.lockById(req.getAppointmentId())
                 .orElseThrow(() -> new IllegalArgumentException("Appointment not found"));
 
         if (principal.isDoctor()) {
@@ -163,7 +163,7 @@ public class CommonAppointmentService {
         requireUpcoming(booking);
         AppointmentSlot oldSlot = booking.getSlot();
 
-        AppointmentSlot newSlot = slotRepo.lockById(req.newSlotId())
+        AppointmentSlot newSlot = slotRepo.lockById(req.getNewSlotId())
                 .orElseThrow(() -> new IllegalArgumentException("New Slot not found"));
 
         if (oldSlot.getSlotId().equals(newSlot.getSlotId())) {

@@ -66,10 +66,10 @@ public class AuthController {
 
             String email = jwtUtil.extractEmail(refreshToken);
 
-            ApiResponse<?> userInfo = service.getCurrentUser(email);
+            ApiResponse<?> userInfo = service.getCurrentUser(email,jwtUtil.sessionVersion(refreshToken));
             return ResponseEntity.ok(userInfo);
         } catch (Exception e) {
-            log.error(e.getMessage());
+            log.warn("Authentication request failed");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error("Token validation failed",401));
         }
@@ -95,7 +95,7 @@ public class AuthController {
                     "Thank you for registering!");
             return new ResponseEntity<>(ApiResponse.success(null,"Account Created",200), HttpStatus.CREATED);
         } catch (Exception e) {
-            log.error(e.getMessage());
+            log.warn("Authentication request failed");
             return new ResponseEntity<>(ApiResponse.error("Error occurred during creating account",500),
                     HttpStatus.INTERNAL_SERVER_ERROR);
         }
@@ -109,9 +109,10 @@ public class AuthController {
             );
 
             if (authentication.isAuthenticated()) {
-                String email = loginRequest.getEmail();
-                String accessToken = jwtUtil.generateAccessToken(email);
-                String refreshToken = jwtUtil.generateRefreshToken(email);
+                String email = authentication.getName();
+                long version=((com.harsh.AppointDoctor.Models.UserPrincipal)authentication.getPrincipal()).sessionVersion();
+                String accessToken = jwtUtil.generateAccessToken(email,version);
+                String refreshToken = jwtUtil.generateRefreshToken(email,version);
                 Cookie refreshCookie = new Cookie("refreshToken", refreshToken);
                 refreshCookie.setHttpOnly(true);
                 refreshCookie.setSecure(true);
@@ -126,7 +127,6 @@ public class AuthController {
                     LoginResponse adminLoginResponse = new LoginResponse(
                             "Login successful",
                             accessToken,
-                            refreshToken,
                             loginRequest.getEmail(),
                             user.getRoles(),
                             user.getFirstName() + " " + user.getLastName()
@@ -144,7 +144,6 @@ public class AuthController {
                                 user.getRoles(),
                                 doctor.getAccountStatus(),
                                 "Login successful",
-                                refreshToken,
                                 doctor.getProfessional().getConsultationFees()
                         );
                     } else {
@@ -156,21 +155,20 @@ public class AuthController {
                                 user.getRoles(),
                                 doctor.getAccountStatus(),
                                 "Login successful",
-                                refreshToken,
                                 0
                         );
                     }
-                    return ResponseEntity.ok(ApiResponse.success(doctorLoginResponse,"Login Successful",20));
+                    return ResponseEntity.ok(ApiResponse.success(doctorLoginResponse,"Login Successful",200));
                 }
                 LoginResponse userLoginResponse = null;
                 userLoginResponse = new LoginResponse(
                         "Login successful",
                         accessToken,
-                        refreshToken,
                         loginRequest.getEmail(),
                         user.getRoles(),
                         user.getFirstName() + " " + user.getLastName()
                 );
+                userLoginResponse.setUserStatus(user.getUserStatus());
                 return ResponseEntity.ok(ApiResponse.success(userLoginResponse,"Login Successful",200));
             }
             else {
@@ -178,7 +176,7 @@ public class AuthController {
                         .body(ApiResponse.error("Invalid credentials",401));
             }
         } catch (AuthenticationException e) {
-            log.error(e.getMessage(),e);
+            log.warn("Sign-in rejected");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error("Invalid credentials",401));
         }
@@ -207,15 +205,30 @@ public class AuthController {
     }
 
     @PostMapping("/reset")
-    public ResponseEntity<?> resetPassword(@jakarta.validation.Valid @RequestBody Users user,
-                                           @CookieValue(value = "resetGrant", required = false) String grant) {
+    public ResponseEntity<?> resetPassword(HttpServletRequest request,@jakarta.validation.Valid @RequestBody Users user,
+            @CookieValue(value = "resetGrant", required = false) String grant) {
         checkNewPassword(user.getPassword());
+        browserMutation(request);
         service.resetPassword(user, grant);
         return ResponseEntity.ok(ApiResponse.success(null, "Password updated", 200));
     }
 
+    // Browser cross-origin requests with this header require a successful CORS preflight.
+    private void browserMutation(HttpServletRequest request){
+        if(!"XMLHttpRequest".equals(request.getHeader("X-Requested-With")))
+            throw new org.springframework.security.access.AccessDeniedException("Browser header required");
+    }
+
+    @PostMapping("/logout-all")
+    public ResponseEntity<ApiResponse<?>> logoutAll(java.security.Principal actor,HttpServletRequest request,HttpServletResponse response){
+        browserMutation(request);
+        service.logoutAll(actor.getName());
+        return logout(request,response);
+    }
+
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<?>> logout(HttpServletRequest request, HttpServletResponse response) {
+        browserMutation(request);
         // Clear refresh token cookie
         try {
             Cookie refreshCookie = new Cookie("refreshToken", "");
@@ -244,6 +257,7 @@ public class AuthController {
 
     @PostMapping("/refresh-token")
     public ResponseEntity<ApiResponse<?>> refresh(HttpServletRequest request, HttpServletResponse response) {
+        browserMutation(request);
         String refreshToken = null;
 
         // Extract refresh token from cookie
@@ -270,11 +284,11 @@ public class AuthController {
 
             String email = jwtUtil.extractEmail(refreshToken);
 
-            // Generate new access token
-            String newAccessToken = jwtUtil.generateAccessToken(email);
+            long version=jwtUtil.sessionVersion(refreshToken);
+            String newAccessToken = jwtUtil.generateAccessToken(email,version);
 
             // Optionally generate new refresh token (token rotation)
-            String newRefreshToken = jwtUtil.generateRefreshToken(email);
+            String newRefreshToken = jwtUtil.generateRefreshToken(email,version);
 
 
 

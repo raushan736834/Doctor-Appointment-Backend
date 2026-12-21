@@ -36,6 +36,8 @@ public class AppointmentBooking {
 
     private String reason;
     private String cancelledBy;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Long completedAt;
+    @com.fasterxml.jackson.annotation.JsonIgnore private String completedBy;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "slot_id", nullable = false)

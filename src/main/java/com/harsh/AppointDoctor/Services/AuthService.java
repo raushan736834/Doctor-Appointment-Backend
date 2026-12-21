@@ -47,12 +47,12 @@ public class AuthService {
 
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(12);
 
-    public ApiResponse<?> getCurrentUser(String email) {
+    public ApiResponse<?> getCurrentUser(String email,long version) {
         Users user = repo.findByEmail(email);
         if (user == null) throw new RuntimeException("User Not Found");
 
         String fullName = user.getFirstName() + " " + user.getLastName();
-        String accessToken = jwtService.generateAccessToken(email); // Generate token
+        String accessToken = jwtService.generateAccessToken(email,version); // Generate token
 
         if (user.getRoles().contains(Role.DOCTOR)) {
             Doctor doctor = doctorRepo.findByEmail(email);
@@ -77,7 +77,7 @@ public class AuthService {
                 user.getEmail(),
                 fullName,
                 user.getRoles(),
-                accessToken
+                accessToken, user.getUserStatus()
         );
         return ApiResponse.success(userInfoResponse,"Data Fetched",200);
     }
@@ -157,10 +157,19 @@ public class AuthService {
         Users user = repo.findByEmail(input.getEmail());
         if (user == null) throw new IllegalArgumentException();
         user.setPassword(encoder.encode(input.getPassword()));
+        user.setSessionVersion(user.getSessionVersion()+1);
         user.setOtp(0);
         jwtService.invalidateAllRefreshTokensForUser(user.getEmail());
     }
 
+    @Transactional
+    public void logoutAll(String email){
+        var user=repo.findByEmail(email);
+        user.setSessionVersion(user.getSessionVersion()+1);
+        jwtService.invalidateAllRefreshTokensForUser(email);
+    }
+
+    @Transactional
     public void changePassword(String email, String oldPassword, String newPassword) {
         Users user = repo.findByEmail(email);
         if (user == null)
@@ -171,6 +180,7 @@ public class AuthService {
         }
 
         user.setPassword(encoder.encode(newPassword));
+        user.setSessionVersion(user.getSessionVersion()+1);
         repo.save(user);
         jwtService.invalidateAllRefreshTokensForUser(email);
     }

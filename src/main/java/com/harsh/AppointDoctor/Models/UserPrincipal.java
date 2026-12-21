@@ -16,6 +16,9 @@ public class UserPrincipal implements UserDetails {
         this.user= user;
     }
 
+    @Override public boolean isEnabled() { return user.getUserStatus()!=com.harsh.AppointDoctor.Enums.UserAccountStatus.BLOCKED; }
+    public long sessionVersion() { return user.getSessionVersion(); }
+
     public boolean isDoctor() {
         return user.getRoles().contains(Role.DOCTOR);
     }
@@ -26,6 +29,8 @@ public class UserPrincipal implements UserDetails {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
+        if (user.getUserStatus()==com.harsh.AppointDoctor.Enums.UserAccountStatus.SUSPENDED)
+            return Collections.singleton(new SimpleGrantedAuthority("ROLE_SUSPENDED"));
         if (user.getRoles() == null || user.getRoles().isEmpty()) {
             return Collections.singleton(new SimpleGrantedAuthority("ROLE_USER"));
         }

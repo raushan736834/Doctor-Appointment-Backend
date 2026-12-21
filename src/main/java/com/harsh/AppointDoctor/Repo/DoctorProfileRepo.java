@@ -9,23 +9,23 @@ import org.springframework.data.repository.query.Param;
 import java.util.List;
 
 public interface DoctorProfileRepo extends JpaRepository<DoctorProfile,String> {
-    @Query("SELECT d from DoctorProfile d WHERE "+
+    @Query("SELECT d from DoctorProfile d WHERE d.catalogEntry.active=true AND ("+
             "LOWER(d.doctorName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR "+
-            "LOWER(d.specialization) LIKE LOWER(CONCAT('%', :keyword, '%')) OR "+
+            "LOWER(d.catalogEntry.specialist) LIKE LOWER(CONCAT('%', :keyword, '%')) OR "+
             "LOWER(d.clinicName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR "+
-            "LOWER(d.city) LIKE LOWER(CONCAT('%', :keyword, '%'))")
+            "LOWER(d.city) LIKE LOWER(CONCAT('%', :keyword, '%')))")
     List<DoctorProfile> searchDoctor(String keyword);
 
 
-    @Query("SELECT d FROM DoctorProfile d WHERE LOWER(d.specialization) = LOWER(:specialization) AND LOWER(d.city) = LOWER(:city)")
+    @Query("SELECT d FROM DoctorProfile d WHERE d.catalogEntry.active=true AND LOWER(d.catalogEntry.specialist) = LOWER(:specialization) AND LOWER(d.city) = LOWER(:city)")
     List<DoctorProfile> findBySpecializationAndCityIgnoreCase(
             @Param("specialization") String specialization,
             @Param("city") String city);
 
-    @Query("SELECT d FROM DoctorProfile d WHERE LOWER(d.specialization) = LOWER(:specialization) AND LOWER(d.id) = LOWER(:id)")
+    @Query("SELECT d FROM DoctorProfile d WHERE d.catalogEntry.active=true AND LOWER(d.catalogEntry.specialist) = LOWER(:specialization) AND LOWER(d.id) = LOWER(:id)")
     DoctorProfile findBySpecializationAndIdIgnoreCase(String specialization, String id);
 
-    @Query("SELECT DISTINCT d.specialization FROM DoctorProfile d")
+    @Query("SELECT DISTINCT d.catalogEntry.specialist FROM DoctorProfile d WHERE d.catalogEntry.active=true")
     List<String> findSpecialization();
 
     DoctorProfile findByEmail(String email);

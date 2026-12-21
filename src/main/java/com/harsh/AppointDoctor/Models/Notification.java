@@ -8,7 +8,7 @@ import java.util.Date;
 
 @Entity
 @Data
-@Table(name = "notifications")
+@Table(name = "notifications",uniqueConstraints=@UniqueConstraint(columnNames={"broadcast_id","user_email"}))
 public class Notification {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -24,7 +24,11 @@ public class Notification {
     private String message;
 
     @Column(nullable = false)
-    private AppointmentStatus type;
+    @Enumerated(EnumType.ORDINAL)
+    private com.harsh.AppointDoctor.Enums.NotificationType type;
+
+    @Column(name="broadcast_id",length=36)
+    private String broadcastId;
 
     @Column(nullable = false)
     private boolean isRead = false;
@@ -35,7 +39,7 @@ public class Notification {
     public Notification(String userEmail, String title, String message, AppointmentStatus type, String appointmentId) {
         this.userEmail = userEmail;
         this.title = title;
-        this.type = type;
+        this.type = com.harsh.AppointDoctor.Enums.NotificationType.valueOf(type.name());
         this.message = message;
         this.appointmentId = appointmentId;
     }

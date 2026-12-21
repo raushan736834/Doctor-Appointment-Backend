@@ -126,25 +126,27 @@ public class PaymentService {
             org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void submitRefund(String receiptId, boolean retry) {
         var payment = paymentRepo.lockById(receiptId).orElseThrow();
-        if (payment.getPaymentId() == null) return;
+        if (payment.getPaymentId() == null || payment.getRefundId()!=null) return;
+        boolean queued=payment.getRefundStatus()==RefundStatus.QUEUED;
         var booking = payment.getAppointmentBooking();
         String key;
         if (booking == null) {
-            if (payment.getCapturedAtMs() == null || payment.getCapturedAtMs() > recoveryCutoff()
+            if (queued || payment.getCapturedAtMs() == null || payment.getCapturedAtMs() > recoveryCutoff()
                     || payment.getCheckoutOwner() == null) return;
             key = java.util.UUID.nameUUIDFromBytes(payment.getPaymentId()
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
         } else {
             var status = booking.getStatus();
             if (status != com.harsh.AppointDoctor.Enums.AppointmentStatus.CANCEL_PENDING &&
-                    status != com.harsh.AppointDoctor.Enums.AppointmentStatus.CANCELLED) return;
+                    status != com.harsh.AppointDoctor.Enums.AppointmentStatus.CANCELLED &&
+                    !(status==com.harsh.AppointDoctor.Enums.AppointmentStatus.EXPIRED && (queued || retry))) return;
             key = booking.getAppointmentId().toString();
         }
         if (retry) {
             if (payment.getRefundStatus() != RefundStatus.FAILED || payment.getRefundRetryCount() >= maxRetries) return;
             payment.setRefundRetryCount(payment.getRefundRetryCount() + 1);
             payment.setLastRetryAt(java.time.LocalDateTime.now());
-        } else if (payment.getRefundStatus() != RefundStatus.NOT_REQUIRED) {
+        } else if (!queued && payment.getRefundStatus() != RefundStatus.NOT_REQUIRED) {
             return;
         }
         try {
@@ -157,15 +159,26 @@ public class PaymentService {
 
             // Keep the same key across retries after ambiguous transport failures.
             headers.set("X-Refund-Idempotency", key);
-            HttpEntity<String> entity = new HttpEntity<>("{}", headers);
+            // Ask for the exact full capture, even if another channel partially refunded it.
+            JSONObject body=new JSONObject();
+            if (payment.getAmountPaise()!=null && payment.getAmountPaise()>0) {
+                body.put("amount",payment.getAmountPaise());
+            } else if (queued) {
+                throw new org.json.JSONException("Missing capture amount");
+            }
+            // Legacy automatic cancellations without a stored amount retain the original full-refund request.
+            HttpEntity<String> entity = new HttpEntity<>(body.toString(), headers);
 
             JSONObject refund = requestRefund(payment.getPaymentId(), entity);
             if (!payment.getPaymentId().equals(refund.getString("payment_id"))
                     || (payment.getAmountPaise() != null && payment.getAmountPaise() != refund.getInt("amount"))) {
                 throw new org.json.JSONException("Unexpected refund");
             }
-            payment.setRefundId(refund.getString("id"));
-            payment.setRefundStatus(switch (refund.getString("status")) {
+            String providerStatus=refund.getString("status");
+            String refundId=refund.getString("id");
+            if (refundId.isBlank()) throw new org.json.JSONException("Missing refund ID");
+            payment.setRefundId(refundId);
+            payment.setRefundStatus(switch (providerStatus) {
                 case "processed" -> RefundStatus.COMPLETED;
                 case "failed" -> RefundStatus.FAILED;
                 default -> RefundStatus.INITIATED;

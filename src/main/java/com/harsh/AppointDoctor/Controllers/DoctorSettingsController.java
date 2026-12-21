@@ -21,15 +21,17 @@ public class DoctorSettingsController {
     }
 
     @PutMapping("/updateProfessionalInfo")
-    public ApiResponse<Void> professional(Principal actor, @Valid @RequestBody Professional body) {
-        service.professional(actor.getName(), body);
-        return ApiResponse.success(null, "Professional information saved", 200);
+    public ApiResponse<?> professional(Principal actor, @Valid @RequestBody Professional body) {
+        boolean staged=service.professional(actor.getName(),body);
+        return ApiResponse.success(java.util.Map.of("pendingReview",staged),
+            staged?"Credentials submitted for review. Approved details remain visible.":"Changes saved",200);
     }
 
     @PutMapping("/updateEducation")
-    public ApiResponse<Void> education(Principal actor, @Valid @RequestBody Education body) {
-        service.education(actor.getName(), body);
-        return ApiResponse.success(null, "Education saved", 200);
+    public ApiResponse<?> education(Principal actor, @Valid @RequestBody Education body) {
+        boolean staged=service.education(actor.getName(),body);
+        return ApiResponse.success(java.util.Map.of("pendingReview",staged),
+            staged?"Credentials submitted for review. Approved details remain visible.":"Changes saved",200);
     }
 
     @PutMapping("/updateClinicInfo")

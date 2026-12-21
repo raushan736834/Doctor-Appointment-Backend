@@ -16,6 +16,7 @@ public class DoctorInfoResponse {
     private List<Role> roles;         // or List<String> if you prefer
     private String doctorId;
     private String  accountStatus;
+    @lombok.ToString.Exclude
     private String accessToken;
     private int consultationFees;
 }

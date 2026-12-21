@@ -27,6 +27,7 @@ public class DoctorAppointmentService {
 
     private final AppointmentBookingRepo appointmentRepo;
     private final DoctorRepo doctorRepo;
+    private final java.time.Clock clock;
 
     public long doctorAllAppointment(String doctorId) {
         return appointmentRepo.countBySlot_Doctor_DoctorId(doctorId);
@@ -73,7 +74,7 @@ public class DoctorAppointmentService {
     @Transactional
     public void markAppointmentAsComplete(UUID appointmentId, Authentication authentication) {
         AppointmentBooking appointment = appointmentRepo.lockById(appointmentId)
-                .orElseThrow(() -> new RuntimeException("Appointment not found"));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
 
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
         String doctorEmail = principal.getUsername();
@@ -87,6 +88,12 @@ public class DoctorAppointmentService {
             throw new IllegalStateException("Appointment is not active");
         }
 
+        var slot=appointment.getSlot();
+        var now=clock.instant();
+        if (slot.getSlotDate().atTime(slot.getSlotTime()).atZone(clock.getZone()).toInstant().isAfter(now))
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Visit has not started");
+        appointment.setCompletedAt(now.toEpochMilli());
+        appointment.setCompletedBy(doctorEmail);
         appointment.setStatus(AppointmentStatus.COMPLETED);
         appointmentRepo.save(appointment);
     }

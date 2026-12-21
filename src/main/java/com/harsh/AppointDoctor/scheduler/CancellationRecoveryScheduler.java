@@ -27,15 +27,15 @@ public class CancellationRecoveryScheduler {
 
     @Scheduled(fixedDelayString = "${refund.recovery.ms:60000}")
     public void fixPendingCancellations() {
-        for (var booking : appointmentRepo.findByStatus(AppointmentStatus.CANCEL_PENDING)) {
-            recover(booking.getAppointmentId());
-        }
+        for (var id : appointmentRepo.pendingRefundIds()) recover(id);
     }
 
     private void recover(java.util.UUID id) {
         try {
             var booking = appointmentRepo.findById(id).orElseThrow();
-            if (booking.getStatus() != AppointmentStatus.CANCEL_PENDING || booking.getPayment() == null) return;
+            if (booking.getPayment() == null) return;
+            if (booking.getStatus()!=AppointmentStatus.CANCEL_PENDING &&
+                    booking.getPayment().getRefundStatus()!=com.harsh.AppointDoctor.Enums.RefundStatus.QUEUED) return;
             payments.submitRefund(booking.getPayment().getReceiptId(), false);
             appointmentService.finishRefundedCancellation(id);
         } catch (RuntimeException failure) {

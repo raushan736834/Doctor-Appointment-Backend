@@ -14,7 +14,17 @@ public class DoctorProfessional {
     @Column(unique = true)
     private String medicalLicenseNumber;
     private String yearOfExp;
+    @Transient
     private String specialization;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name="specialist_id")
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private com.harsh.AppointDoctor.Models.Specialist catalogEntry;
+
+    public String getSpecialization() {
+        return catalogEntry == null ? specialization : catalogEntry.getSpecialist();
+    }
     private String subSpeciality;
     private int consultationFees;
     private String currentHospital;

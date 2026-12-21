@@ -30,9 +30,8 @@ public class StompNotificationService {
                     userEmail,
                     "/queue/notifications",
                     notification);
-            log.info("STOMP notification sent to user: {}", userEmail);
         } catch (Exception e) {
-            log.error("Error sending STOMP notification to user {}: {}", userEmail, e.getMessage(), e);
+            log.warn("Live delivery unavailable. Notification retained in inbox.");
         }
     }
 

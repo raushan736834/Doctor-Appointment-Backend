@@ -16,7 +16,17 @@ public class DoctorProfile {
     private String email;
     private String doctorName;
     private String phoneNumber;
+    @Transient
     private String specialization;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name="specialist_id")
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private com.harsh.AppointDoctor.Models.Specialist catalogEntry;
+
+    public String getSpecialization() {
+        return catalogEntry == null ? specialization : catalogEntry.getSpecialist();
+    }
     private int consultationFees;
     private int experienceYears;
     private String profilePhoto;

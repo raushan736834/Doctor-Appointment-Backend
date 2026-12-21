@@ -78,7 +78,8 @@ public class RazorpayWebhookController {
         if (payment.getAmountPaise() != null && payment.getAmountPaise() != refund.getInt("amount")) return;
         // A timeout may leave us without the provider refund ID.
         if (payment.getRefundId() == null) {
-            if (payment.getRefundStatus() != RefundStatus.FAILED) return;
+            if (payment.getRefundStatus() != RefundStatus.FAILED &&
+                    payment.getRefundStatus() != RefundStatus.QUEUED) return;
             payment.setRefundId(id);
         } else if (!id.equals(payment.getRefundId())) return;
         payment.setRefundStatus(result);

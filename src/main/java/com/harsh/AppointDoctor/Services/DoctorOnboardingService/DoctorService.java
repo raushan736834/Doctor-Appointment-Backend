@@ -26,6 +26,7 @@ import java.util.UUID;
 public class DoctorService {
 
     private final DoctorRepo doctorRepo;
+    private final com.harsh.AppointDoctor.Repo.SpecialistRepo catalog;
     private final ModelMapper modelMapper;
 
     @Transactional
@@ -56,6 +57,7 @@ public class DoctorService {
             throw new RuntimeException("Doctor not found");
         }
 
+        professional.setCatalogEntry(catalog.requireActive(professional.getSpecialization()));
         // if already exists, update it instead of insert
         DoctorProfessional existingProf = existingDoctor.getProfessional();
         if (existingProf != null) {
@@ -351,6 +353,7 @@ public class DoctorService {
     }
 
     public void saveAllDoctors(List<Doctor> doctors) {
+        for (Doctor d:doctors) if(d.getProfessional()!=null) d.getProfessional().setCatalogEntry(catalog.requireActive(d.getProfessional().getSpecialization()));
         doctorRepo.saveAll(doctors);
     }
 
@@ -393,7 +396,7 @@ public class DoctorService {
         DoctorProfessional professional = new DoctorProfessional();
         professional.setMedicalLicenseNumber(request.getProfessional().getMedicalLicenseNumber());
         professional.setYearOfExp(String.valueOf(request.getProfessional().getYearOfExp()));
-        professional.setSpecialization(request.getProfessional().getSpecialization());
+        professional.setCatalogEntry(catalog.requireActive(request.getProfessional().getSpecialization()));
         professional.setConsultationFees(request.getProfessional().getConsultationFees());
         professional.setCurrentHospital(request.getProfessional().getCurrentHospital());
         professional.setMedicalCouncil(request.getProfessional().getMedicalCouncil());

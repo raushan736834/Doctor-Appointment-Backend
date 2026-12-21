@@ -43,10 +43,10 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of(
+        config.setAllowedOrigins(List.of(
                 FRONTEND_URL
         ));
-        config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key"));
         config.setExposedHeaders(List.of("Authorization", "Set-Cookie"));
         config.setAllowCredentials(true);
@@ -69,11 +69,17 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(request -> request
                                 .requestMatchers(HttpMethod.POST, "/webhook/razorpay").permitAll()
-                                .requestMatchers("/auth/change-password").authenticated()
+                                .requestMatchers(HttpMethod.GET, "/appointment/user/appointments",
+                                        "/appointment/user/appointments/*/cancellation-policy", "/api/payment/history")
+                                        .hasAnyRole("SUSPENDED","USER","ADMIN")
+                                .requestMatchers(HttpMethod.PUT,"/appointment/common/cancel-appointment")
+                                        .hasAnyRole("SUSPENDED","USER","DOCTOR","ADMIN")
+                                .requestMatchers("/auth/change-password","/auth/logout-all").authenticated()
                                 .requestMatchers("/api/public/onboarding/bulk", "/api/doctors/saveAllDoctors",
                                         "/api/user/addDoctor", "/api/user/saveAll", "/api/user/saveAllSpecialist").hasRole("ADMIN")
                                 .requestMatchers("/api/notifications/**").authenticated()
                                 .requestMatchers(HttpMethod.GET, "/api/slots/**").permitAll()
+                                .requestMatchers(HttpMethod.POST, "/api/slots/checkout").hasRole("USER")
                                 .requestMatchers(HttpMethod.POST, "/api/slots/lock").hasAnyRole("USER","DOCTOR","ADMIN")
                                 .requestMatchers("/ws/**", "/auth/login", "/auth/signup", "/auth/forget", "/auth/forget/verify",
                                         "/auth/reset", "/auth/logout", "/auth/refresh-token", "/auth/me",
@@ -85,8 +91,8 @@ public class SecurityConfig {
                                         "/api/doctors/updateEducation", "/api/doctors/updateClinicInfo").hasRole("DOCTOR")
                                 .requestMatchers("/api/doctor/**", "/api/doctors/**","/appointment/doctor/**").hasAnyRole("DOCTOR","ADMIN")
                                 .requestMatchers("/appointment/common/**").hasAnyRole("USER","DOCTOR","ADMIN")
-                                .anyRequest()
-                                .authenticated()
+                                .requestMatchers("/api/v1/auth/me").authenticated()
+                                .anyRequest().hasAnyRole("USER","DOCTOR","ADMIN")
                 ) // Require authentication for all other endpoints
 
                 .sessionManagement(session ->

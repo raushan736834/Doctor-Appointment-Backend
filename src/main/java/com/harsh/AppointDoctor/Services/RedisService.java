@@ -15,7 +15,7 @@ public class RedisService {
 
     private final RedisTemplate<String, String> redisTemplate;
 
-    public static final String SPECIALISTS = "all_specialist";
+    public static final String SPECIALISTS = "all_specialist:v6";
 
     public void invalidateSpecialists() {
         try {

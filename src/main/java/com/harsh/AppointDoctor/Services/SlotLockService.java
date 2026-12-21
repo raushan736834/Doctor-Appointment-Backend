@@ -39,6 +39,18 @@ public class SlotLockService {
         return userEmail.equals(val);
     }
 
+    // Read the owner and expiry atomically, without renewing the reservation.
+    private static final org.springframework.data.redis.core.script.DefaultRedisScript<Long> REMAINING =
+            new org.springframework.data.redis.core.script.DefaultRedisScript<>(
+                    "if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('pttl',KEYS[1]) end return -1",
+                    Long.class);
+
+    public long remainingMillis(AppointmentSlot slot, String owner) {
+        String slotKey = key(slot.getDoctor().getDoctorId(), slot.getSlotDate(), slot.getSlotTime());
+        Long ttl = redisTemplate.execute(REMAINING, java.util.List.of(slotKey), owner);
+        return ttl == null ? 0 : Math.max(0, ttl);
+    }
+
     public void releaseLock(AppointmentSlot slot, String userEmail) {
 
         String redisKey = key(

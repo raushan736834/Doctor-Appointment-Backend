@@ -34,8 +34,25 @@ public class JWTService {
         return java.util.Objects.requireNonNullElse(tokens.opsForValue().get("auth:version:" + email), "0");
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.harsh.AppointDoctor.Repo.UserRepo accounts;
+
+    public long sessionVersion(String token) {
+        return Objects.requireNonNullElse(extractAllClaims(token).get("sessionVersion", Long.class),0L);
+    }
+
+    public boolean current(String email,long version) {
+        var user=accounts.findByEmail(email);
+        return user!=null && user.getUserStatus()!=com.harsh.AppointDoctor.Enums.UserAccountStatus.BLOCKED && user.getSessionVersion()==version;
+    }
+
     public String generateAccessToken(String email) {
+        return generateAccessToken(email,accounts.findByEmail(email).getSessionVersion());
+    }
+
+    public String generateAccessToken(String email,long version) {
         Map<String, Object> claims = new HashMap<>();
+        claims.put("sessionVersion",version);
         claims.put("type", "access");
 
         return Jwts.builder()
@@ -49,9 +66,10 @@ public class JWTService {
                 .compact();
     }
 
-    public String generateRefreshToken(String email) {
+    public String generateRefreshToken(String email,long version) {
         String tokenId = UUID.randomUUID().toString();
         Map<String, Object> claims = new HashMap<>();
+        claims.put("sessionVersion",version);
         claims.put("type", "refresh");
         claims.put("tokenId", tokenId);
 
@@ -104,7 +122,9 @@ public class JWTService {
     public boolean validateAccessToken(String token, UserDetails userDetails) {
         final String email = extractEmail(token);
         final String tokenType = extractTokenType(token);
-        return (email.equals(userDetails.getUsername())
+        return (userDetails instanceof com.harsh.AppointDoctor.Models.UserPrincipal principal
+                && principal.isEnabled() && sessionVersion(token)==principal.sessionVersion()
+                && email.equals(userDetails.getUsername())
                 && "access".equals(tokenType)
                 && !isTokenExpired(token));
     }
@@ -113,7 +133,7 @@ public class JWTService {
         try {
             final String tokenType = extractTokenType(token);
             final String tokenId = extractTokenId(token);
-            return "refresh".equals(tokenType)
+            return "refresh".equals(tokenType) && current(extractEmail(token),sessionVersion(token))
                     && !isTokenExpired(token)
                     && version(extractEmail(token)).equals(tokens.opsForValue().get("auth:refresh:" + tokenId));
         } catch (Exception e) {

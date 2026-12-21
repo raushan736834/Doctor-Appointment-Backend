@@ -54,14 +54,14 @@ public class AdminReportingController {
     // Only fixed projections are exposed. Never serialize account or booking entities here.
     private record Report(String fields,String source,String order) {}
     private static final Map<String,Report> REPORTS=Map.of(
-        "patients",new Report("distinct u.email,u.firstName,u.lastName",PATIENTS,"u.email"),
+        "patients",new Report("distinct u.email,u.firstName,u.lastName,case when size(u.roles)>1 then 'Mixed roles' else cast(u.userStatus as string) end,u.sessionVersion",PATIENTS,"u.email"),
         "directory",new Report("d.doctorId,d.firstName,d.lastName,d.accountStatus"," from Doctor d","d.doctorId"),
         "appointments",new Report("a.appointmentId,a.slot.slotDate,a.slot.slotTime,a.slot.doctor.doctorId,a.status,a.selectedPayment"," from AppointmentBooking a","a.slot.slotDate desc,a.slot.slotTime desc,a.appointmentId"),
-        "payments",new Report("p.orderId,p.capturedAtMs,p.amountPaise,p.refundStatus,p.refundId"," from Payment p","p.capturedAtMs desc,p.receiptId"),
+        "payments",new Report("p.orderId,p.capturedAtMs,p.amountPaise,p.refundStatus,p.refundId,b.appointmentId,b.status,p.receiptId,p.paymentId,b.selectedPayment"," from Payment p left join p.appointmentBooking b","p.capturedAtMs desc,p.receiptId"),
         "specializations",new Report("s.id,s.specialist,s.specialistOf,s.description"," from Specialist s","s.specialist,s.id"),
         "support",new Report("c.id,c.email,c.subject,c.message,c.resolved"," from ContactUs c","c.resolved,c.id desc"),
         "notifications",new Report("n.id,n.title,n.type,n.createdAt,n.isRead"," from Notification n","n.id desc"),
-        "audit-logs",new Report("e.occurredAt,e.actor,e.actionName,e.targetId"," from AdminEvent e","e.id desc")
+        "audit-logs",new Report("e.occurredAt,e.actor,e.actionName,e.targetId,e.reason"," from AdminEvent e","e.id desc")
     );
 
     @GetMapping("/reports/{name}")

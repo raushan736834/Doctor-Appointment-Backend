@@ -41,7 +41,7 @@ public class JwtFilter extends OncePerRequestFilter {
 
         // Skip JWT validation for public endpoints
         if ((path.startsWith("/api/public/") && !path.equals("/api/public/onboarding/bulk")) ||
-                (path.startsWith("/auth/") && !path.equals("/auth/change-password")) ||
+                (path.startsWith("/auth/") && !path.equals("/auth/change-password") && !path.equals("/auth/logout-all")) ||
                 path.startsWith("/ws")
 
         ) {
@@ -62,16 +62,6 @@ public class JwtFilter extends OncePerRequestFilter {
         }
         if (authHeader != null) {
             token = authHeader.substring(7);
-        }
-
-        // 2. If header missing, try from cookie (fallback)
-        if (token == null && request.getCookies() != null) {
-            for (Cookie cookie : request.getCookies()) {
-                if ("accessToken".equals(cookie.getName())) {
-                    token = cookie.getValue();
-                    break;
-                }
-            }
         }
 
         // 3. Validate and extract email from access token

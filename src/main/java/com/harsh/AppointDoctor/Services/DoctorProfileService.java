@@ -23,6 +23,7 @@ public class DoctorProfileService {
     private final SpecialistRepo specialistRepo;
 
     public DoctorProfile saveDoctor(DoctorProfile doctor) {
+        doctor.setCatalogEntry(specialistRepo.requireActive(doctor.getSpecialization()));
         for (Qualification q : doctor.getQualifications()) {
             q.setDoctor(doctor);
         }
@@ -35,6 +36,7 @@ public class DoctorProfileService {
 
     public List<DoctorProfile> saveAllDoctors(List<DoctorProfile> doctors) {
         for (DoctorProfile doctor : doctors) {
+            doctor.setCatalogEntry(specialistRepo.requireActive(doctor.getSpecialization()));
             doctor.getQualifications().forEach(q -> q.setDoctor(doctor)); // link back
         }
         return doctorRepository.saveAll(doctors);

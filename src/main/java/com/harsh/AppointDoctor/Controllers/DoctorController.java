@@ -54,7 +54,7 @@ public class DoctorController {
             doctorService.addProfessionalDetails(professional,email);
             return new ResponseEntity<>(ApiResponse.success(null, "Professional Details Added",201),HttpStatus.CREATED);
         } catch (Exception e) {
-            return new ResponseEntity<>(ApiResponse.error("Request could not be completed",401), HttpStatus.UNAUTHORIZED);
+            return new ResponseEntity<>(ApiResponse.error("Request could not be completed",400), HttpStatus.BAD_REQUEST);
         }
     }
 

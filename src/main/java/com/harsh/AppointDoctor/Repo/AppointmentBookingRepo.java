@@ -22,12 +22,19 @@ public interface AppointmentBookingRepo
     @Query("select item from AppointmentBooking item where item.appointmentId = :id")
     java.util.Optional<AppointmentBooking> lockById(UUID id);
 
+    @Query("""
+        select b.appointmentId from AppointmentBooking b join b.payment p
+        where b.status=com.harsh.AppointDoctor.Enums.AppointmentStatus.CANCEL_PENDING
+        or p.refundStatus=com.harsh.AppointDoctor.Enums.RefundStatus.QUEUED
+        """)
+    List<UUID> pendingRefundIds();
+
 
     @Query(value = """
     SELECT new com.harsh.AppointDoctor.DTOs.UserAppointmentResponse(
         b.appointmentId,
         CONCAT(d.firstName, ' ', d.lastName),
-        p.specialization,
+        spec.specialist,
         s.slotDate,
         s.slotTime,
         p.consultationFees,
@@ -45,6 +52,7 @@ public interface AppointmentBookingRepo
     JOIN b.slot s
     JOIN s.doctor d
     LEFT JOIN d.professional p
+    LEFT JOIN p.catalogEntry spec
     LEFT JOIN d.clinicInfos c
     LEFT JOIN DoctorRating r ON r.appointment = b
     WHERE b.email = :email
@@ -66,7 +74,6 @@ public interface AppointmentBookingRepo
 
     java.util.Optional<AppointmentBooking> findByRequestKey(String requestKey);
 
-    List<AppointmentBooking> findByStatus(AppointmentStatus status);
 
 
 

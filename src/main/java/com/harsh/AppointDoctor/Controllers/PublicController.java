@@ -1,4 +1,5 @@
 package com.harsh.AppointDoctor.Controllers;
+import com.harsh.AppointDoctor.DTOs.PublicDoctor;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.harsh.AppointDoctor.DTOs.ApiResponse;
@@ -9,9 +10,9 @@ import com.harsh.AppointDoctor.Models.ContactUs;
 import com.harsh.AppointDoctor.Models.DoctorOnboarding.Doctor;
 import com.harsh.AppointDoctor.Models.DoctorProfile;
 import com.harsh.AppointDoctor.Models.Specialist;
-import com.harsh.AppointDoctor.Models.UserLocation;
+
 import com.harsh.AppointDoctor.Repo.SpecialistRepo;
-import com.harsh.AppointDoctor.Repo.UserLocationRepo;
+
 import com.harsh.AppointDoctor.Services.*;
 import com.harsh.AppointDoctor.Services.DoctorOnboardingService.DoctorService;
 import lombok.RequiredArgsConstructor;
@@ -37,7 +38,7 @@ public class PublicController {
     private final ContactUsService contactUsService;
     private final SpecialistRepo repo;
     private final DoctorService doctorServices;
-    private final UserLocationRepo userLocationRepo;
+
     private final LocationService locationService;
 
 
@@ -55,7 +56,7 @@ public class PublicController {
             log.error("Redis failed: {}", e.getMessage());
         }
 
-        List<Specialist> data = repo.findAllByOrderBySpecialistAsc();
+        List<Specialist> data = repo.findByActiveTrueOrderBySpecialistAsc();
 
         try {
             redisService.set(RedisService.SPECIALISTS, data, 300L);
@@ -71,17 +72,9 @@ public class PublicController {
     @PostMapping("/nearby")
     public ResponseEntity<?> findNearbyDoctors(@RequestBody NearbyDoctorRequest request) {
 
-        UserLocation location = new UserLocation();
-        location.setLatitude(request.getLatitude());
-        location.setLongitude(request.getLongitude());
-        location.setUpdatedAt(LocalDateTime.now());
-
-        userLocationRepo.save(location);
-
-        // Now search doctors near this location
-        String city = locationService.reverseGeocode(request.getLatitude(), request.getLongitude());
+        String city = locationService.reverseGeocode(request.getLatitude(),request.getLongitude());
         List<DoctorProfile> doctors = doctorService.searchDoctorsByCityAndSpecialist(city, request.getSpecialist());
-        return ResponseEntity.ok(ApiResponse.success(doctors, "", 200));
+        return ResponseEntity.ok(ApiResponse.success(doctors.stream().map(PublicDoctor::legacy).toList(), "", 200));
     }
 
     @GetMapping("/search")
@@ -92,14 +85,14 @@ public class PublicController {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
-        return new ResponseEntity<>(ApiResponse.success(doctors, "Doctors fetched successfully", 200), HttpStatus.OK);
+        return new ResponseEntity<>(ApiResponse.success(doctors.stream().map(PublicDoctor::summary).toList(), "Doctors fetched successfully", 200), HttpStatus.OK);
     }
 
     @GetMapping("/searchByCityAndSpecialist")
     public ResponseEntity<ApiResponse<?>> getDoctorByCityAndSpecialist(@RequestParam String city, @RequestParam String specialist){
         try {
             List<DoctorProfile> doctors = doctorService.searchDoctorsByCityAndSpecialist(city, specialist);
-            return ResponseEntity.ok(ApiResponse.success(doctors,"",200));
+            return ResponseEntity.ok(ApiResponse.success(doctors.stream().map(PublicDoctor::legacy).toList(),"",200));
         } catch (Exception e) {
             return new ResponseEntity<>(ApiResponse.error("Request could not be completed",500),HttpStatus.INTERNAL_SERVER_ERROR);
         }
@@ -108,8 +101,8 @@ public class PublicController {
 
     @GetMapping("/booked-slots")
     public ResponseEntity<ApiResponse<List<LocalTime>>> getBookedSlots(@RequestParam String doctorId,
-                                                                       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-                                                                       LocalDate date) {
+                                                          @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                                                          LocalDate date) {
         List<LocalTime> bookedSlots = appointmentService.getBookedSlots(doctorId,date);
         return ResponseEntity.ok(ApiResponse.success(bookedSlots,"",200));
     }
@@ -131,7 +124,7 @@ public class PublicController {
     public ResponseEntity<ApiResponse<?>> getDoctorDetailById(@PathVariable String doctorId){
         Doctor doctorDetails = doctorService.getDoctorById(doctorId);
         if (doctorDetails != null) {
-            return new ResponseEntity<>(ApiResponse.success(doctorDetails,"",200), HttpStatus.OK);
+            return new ResponseEntity<>(ApiResponse.success(PublicDoctor.detail(doctorDetails),"",200), HttpStatus.OK);
         } else {
             return new ResponseEntity<>(ApiResponse.error("Doctor not found",404), HttpStatus.NOT_FOUND);
         }

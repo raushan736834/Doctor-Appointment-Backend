@@ -10,6 +10,7 @@ import java.util.List;
 @AllArgsConstructor
 @NoArgsConstructor
 @Data
+@lombok.ToString(onlyExplicitlyIncluded=true)
 public class DoctorLoginResponse {
     private String fullname;
     private String email;
@@ -18,6 +19,5 @@ public class DoctorLoginResponse {
     private List<Role> roles;
     private AccountStatus AccountStatus;
     private String message;
-    private String refreshToken;
     private int consultationFees;
 }
