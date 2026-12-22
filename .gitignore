@@ -35,3 +35,4 @@ build/
 AI_Agent_Doctor_Appointment_Requirements.pdf
 run_agent.bat
 ai-agent/
+src/index-report/
