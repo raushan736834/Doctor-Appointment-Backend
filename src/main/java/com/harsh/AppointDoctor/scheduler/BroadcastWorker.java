@@ -14,9 +14,13 @@ public class BroadcastWorker {
 
     @Scheduled(fixedDelayString="${broadcast.interval-ms:3000}",initialDelayString="${broadcast.interval-ms:3000}")
     public void process(){
-        for(String id:service.pending()){
-            try { service.deliver(id); }
-            catch(RuntimeException failure){ log.error("Broadcast {} batch rolled back, will retry",id,failure); }
+        for(var job:service.pending()){
+            try { service.deliver(job.getId()); }
+            catch(RuntimeException failure){
+                log.error("Broadcast {} batch failed ({})",job.getId(),failure.getClass().getSimpleName());
+                try { service.recordFailure(job); }
+                catch(RuntimeException unavailable){ log.error("Cannot record failure for {}",job.getId()); }
+            }
         }
     }
 
