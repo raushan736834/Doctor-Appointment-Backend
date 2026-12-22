@@ -129,4 +129,5 @@ public interface AppointmentBookingRepo
 
 
 
+    boolean existsBySlot_SlotIdAndEmailAndStatusIn(String slotId, String email, java.util.Collection<AppointmentStatus> statuses);
 }

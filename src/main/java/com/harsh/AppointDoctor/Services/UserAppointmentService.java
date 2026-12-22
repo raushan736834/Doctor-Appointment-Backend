@@ -29,6 +29,48 @@ public class UserAppointmentService {
     private final SlotLockService lockService;
     private final com.harsh.AppointDoctor.Repo.PaymentRepository payments;
 
+    public enum Stage { AWAITING_CHECKOUT, PAYMENT_PENDING, BOOKING_CONFIRMED, BOOKING_FAILED, SESSION_EXPIRED }
+    public record CheckoutStatus(String slotId, Stage state, long remainingMs) {}
+
+    @Transactional(readOnly = true)
+    public CheckoutStatus checkoutStatus(String slotId, long started, String owner) {
+        long now = clock.millis();
+        if (started <= 0 || started > now + 5000 || slotId.isBlank() || slotId.length() > 255)
+            throw new IllegalArgumentException("Invalid reservation");
+        if (appointmentRepo.existsBySlot_SlotIdAndEmailAndStatusIn(slotId, owner,
+                List.of(AppointmentStatus.BOOKED, AppointmentStatus.RESCHEDULED, AppointmentStatus.COMPLETED)))
+            return new CheckoutStatus(slotId, Stage.BOOKING_CONFIRMED, 0);
+        long deadline = started + java.time.Duration.ofMinutes(5).toMillis();
+        var orders = payments.findByCheckoutSlotAndCheckoutOwnerAndOrderCreatedMsBetween(
+                slotId, owner, started, deadline);
+        // Ambiguous captures and provider reviews take precedence over expiry or a failed attempt.
+        boolean failed = false;
+        for (var order : orders) {
+            if (order.getAppointmentBooking() != null) {
+                failed = true;
+                continue;
+            }
+            if (order.getReviewReason() != null)
+                return new CheckoutStatus(slotId, Stage.PAYMENT_PENDING, 0);
+            if (order.getRefundStatus() != com.harsh.AppointDoctor.Enums.RefundStatus.NOT_REQUIRED
+                    || Long.valueOf(Long.MAX_VALUE).equals(order.getReconcileAfterMs())) {
+                failed = true;
+                continue;
+            }
+            return new CheckoutStatus(slotId, Stage.PAYMENT_PENDING, 0);
+        }
+        if (failed) return new CheckoutStatus(slotId, Stage.BOOKING_FAILED, 0);
+        var slot = slotRepo.findById(slotId).orElse(null);
+        if (deadline > now && slot != null && slot.getStatus() == SlotStatus.AVAILABLE
+                && slot.getDoctor().getAccountStatus() == com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE) {
+            long untilVisit = slot.getSlotDate().atTime(slot.getSlotTime()).atZone(clock.getZone())
+                    .toInstant().toEpochMilli() - now;
+            long ttl = Math.min(Math.min(deadline - now, untilVisit), lockService.remainingMillis(slot, owner));
+            if (ttl > 0) return new CheckoutStatus(slotId, Stage.AWAITING_CHECKOUT, ttl);
+        }
+        return new CheckoutStatus(slotId, Stage.SESSION_EXPIRED, 0);
+    }
+
     public record Receipt(java.util.UUID appointmentId, String doctorName, LocalDate date, LocalTime time,
                           String zone, AppointmentStatus status, String paymentMethod, String doctorId,
                           boolean canCancel, boolean upcoming) {}

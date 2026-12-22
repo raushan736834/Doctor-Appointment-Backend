@@ -53,4 +53,6 @@ public interface PaymentRepository extends JpaRepository<Payment, String> {
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Payment findByPaymentId(String paymentId);
 
+    List<Payment> findByCheckoutSlotAndCheckoutOwnerAndOrderCreatedMsBetween(
+            String slotId, String owner, long start, long end);
 }

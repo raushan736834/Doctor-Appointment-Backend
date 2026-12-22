@@ -17,6 +17,14 @@ public class UserAppointmentController {
 
     private final UserAppointmentService appointmentService;
 
+    @GetMapping("/checkout-status")
+    public ResponseEntity<?> checkoutStatus(@RequestParam String slotId, @RequestParam long started,
+                                             Authentication patient) {
+        var result = appointmentService.checkoutStatus(slotId, started, patient.getName());
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(ApiResponse.success(result, "Checkout status", 200));
+    }
+
     @PostMapping("/book-appointment")
     public ResponseEntity<ApiResponse<?>> bookAppointment(
             @jakarta.validation.Valid @RequestBody AppointmentBookingRequest request,

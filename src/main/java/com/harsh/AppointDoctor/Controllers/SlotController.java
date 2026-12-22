@@ -62,7 +62,8 @@ public class SlotController {
                     .body(ApiResponse.error("Slot is locked by another user", 409));
         }
 
-        return ResponseEntity.ok(ApiResponse.success(null,"Slot locked successfully", 200));
+        return ResponseEntity.ok().header("X-Reservation-Start", Long.toString(clock.millis()))
+                .body(ApiResponse.success(null,"Slot locked successfully", 200));
     }
 
     public record Checkout(String slotId, String doctorId, String slotDate, String slotTime,
