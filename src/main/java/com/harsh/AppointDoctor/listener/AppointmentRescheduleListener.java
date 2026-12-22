@@ -40,7 +40,7 @@ public class AppointmentRescheduleListener {
             );
         } else {
 
-            notificationService.sendNotification(event.doctorEmail(),"Appointment Rescheduled",
+           notificationService.sendNotification(event.doctorEmail(),"Appointment Rescheduled",
                     "Appointment with " + event.patientName() + " has been rescheduled from "
                             + event.oldDate() + " " + event.oldTime() + " to "
                             + event.newDate() + " " + event.newTime(),
@@ -75,7 +75,7 @@ public class AppointmentRescheduleListener {
     @Recover
     public void recover(Exception ex, AppointmentRescheduledEvent event) {
         // FINAL FAILURE — log or store for manual retry
-        System.err.println("Rescheduling Notification permanently failed for " + event.appointmentId());
+        System.err.println("Rescheduling notification permanently failed");
     }
 }
 

@@ -27,6 +27,21 @@ public class Payment {
     private RefundStatus refundStatus = RefundStatus.NOT_REQUIRED;
     private String refundId;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore private Long orderCreatedMs;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Long reconcileAfterMs;
+    @com.fasterxml.jackson.annotation.JsonIgnore @Column(length=36) private String reconcileToken;
+    @com.fasterxml.jackson.annotation.JsonIgnore @Column(length=64) private String reviewReason;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Long refundStartedMs;
+    @com.fasterxml.jackson.annotation.JsonIgnore @Column(nullable=false) private int reconcileFailures;
+
+    public void clearWork() {
+        reconcileToken = null;
+        reconcileAfterMs = null;
+        reconcileFailures = 0;
+        reviewReason = null;
+    }
+
+
     private int refundRetryCount = 0;
     private LocalDateTime lastRetryAt;
 
@@ -36,7 +51,7 @@ public class Payment {
     private AppointmentBooking appointmentBooking;
 
     public boolean canRequestFullRefund() {
-        return appointmentBooking!=null && refundStatus==RefundStatus.NOT_REQUIRED && refundId==null
+        return reviewReason==null && appointmentBooking!=null && refundStatus==RefundStatus.NOT_REQUIRED && refundId==null
                 && paymentId!=null && paymentId.matches("pay_[a-zA-Z0-9]+")
                 && capturedAtMs!=null && capturedAtMs>0 && amountPaise!=null && amountPaise>0;
     }

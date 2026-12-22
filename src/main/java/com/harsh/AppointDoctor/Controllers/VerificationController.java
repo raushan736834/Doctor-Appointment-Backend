@@ -1,4 +1,5 @@
 package com.harsh.AppointDoctor.Controllers;
+import com.harsh.AppointDoctor.DTOs.AdminDoctorDetailsDTO;
 
 import com.harsh.AppointDoctor.DTOs.ApiResponse;
 import com.harsh.AppointDoctor.Enums.AccountStatus;
@@ -22,7 +23,6 @@ import static com.harsh.AppointDoctor.Enums.AccountStatus.*;
 public class VerificationController {
     private final DoctorRepo doctors;
     private final jakarta.persistence.EntityManager entityManager;
-    private final DoctorService profiles;
     public enum Decision { APPROVE, REJECT }
     public record Review(@NotNull Decision decision, @NotBlank String reviewId, @Size(max=1000) String reason) {}
     public record Status(AccountStatus status, String reason, Long submittedAt) {}
@@ -39,16 +39,12 @@ public class VerificationController {
 
     @GetMapping("/admin/verifications/{id}")
     @Transactional(readOnly=true)
-    public ApiResponse<?> detail(@PathVariable String id) {
+    public ApiResponse<AdminDoctorDetailsDTO> detail(@PathVariable String id) {
         Doctor d = doctors.findById(id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
         if (d.getAccountStatus()!=PENDING && d.getAccountStatus()!=COMPLETE && d.getAccountStatus()!=REJECTED)
             throw new ResponseStatusException(NOT_FOUND);
-        var profile = profiles.getDoctorDetails(d.getEmail()).getBody().getData();
-        return ApiResponse.success(new Detail(profile,d.getAccountStatus(),d.getReviewId(),d.getRejectionReason(),
-                d.getReviewedBy(),d.getReviewedAt()),"Application",200);
+        return ApiResponse.success(AdminDoctorDetailsDTO.from(d), "Application", 200);
     }
-    public record Detail(com.harsh.AppointDoctor.DTOs.DoctorDTOs.DoctorDTO profile, AccountStatus status,
-                         String reviewId, String reason, String reviewedBy, Long reviewedAt) {}
 
     @PutMapping("/admin/verifications/{id}")
     @Transactional

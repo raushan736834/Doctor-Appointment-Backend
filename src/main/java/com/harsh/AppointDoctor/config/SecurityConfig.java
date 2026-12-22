@@ -70,7 +70,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(request -> request
                                 .requestMatchers(HttpMethod.POST, "/webhook/razorpay").permitAll()
                                 .requestMatchers(HttpMethod.GET, "/appointment/user/appointments",
-                                        "/appointment/user/appointments/*/cancellation-policy", "/api/payment/history")
+                                        "/appointment/user/appointments/*/receipt", "/appointment/user/appointments/*/cancellation-policy", "/api/payment/history")
                                         .hasAnyRole("SUSPENDED","USER","ADMIN")
                                 .requestMatchers(HttpMethod.PUT,"/appointment/common/cancel-appointment")
                                         .hasAnyRole("SUSPENDED","USER","DOCTOR","ADMIN")

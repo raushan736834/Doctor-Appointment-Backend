@@ -37,7 +37,7 @@ public class DoctorAppointmentController {
             long bookingsCount = appointmentService.doctorAllAppointment(doctorId);
             return ResponseEntity.ok(ApiResponse.success(bookingsCount,"",200));
         } catch (Exception e) {
-            log.error("Error fetching doctor appointments", e);
+            log.error("Error fetching doctor appointments ({})", e.getClass().getSimpleName());
 
             throw new RuntimeException("Error Fetching Appointment");
         }

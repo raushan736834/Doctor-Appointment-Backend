@@ -122,7 +122,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                                 log.warn("WebSocket authentication failed: Invalid token type or token expired");
                             }
                         } catch (Exception e) {
-                            log.error("WebSocket authentication failed", e);
+                            log.warn("WebSocket authentication failed");
                         }
                     } else {
                         log.warn("WebSocket CONNECT without Authorization header");

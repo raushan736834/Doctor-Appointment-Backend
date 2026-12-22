@@ -12,7 +12,7 @@ public class ApiErrors {
                 "errorCode", code, "status", status));
     }
 
-    @ExceptionHandler(com.razorpay.RazorpayException.class)
+    @ExceptionHandler({com.razorpay.RazorpayException.class, org.springframework.web.client.RestClientException.class})
     ResponseEntity<?> provider() {
         return failure(502, "PAYMENT_PROVIDER_ERROR", "Payment provider unavailable");
     }

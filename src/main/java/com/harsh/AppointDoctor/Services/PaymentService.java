@@ -1,206 +1,119 @@
 package com.harsh.AppointDoctor.Services;
 
-import com.harsh.AppointDoctor.Enums.RefundStatus;
+import com.harsh.AppointDoctor.Enums.*;
 import com.harsh.AppointDoctor.Models.Payment;
-import com.harsh.AppointDoctor.Repo.PaymentRepository;
+import com.harsh.AppointDoctor.Repo.*;
 import com.harsh.AppointDoctor.Utility.SignatureVerifier;
-import com.razorpay.Order;
-import com.razorpay.RazorpayClient;
-import com.razorpay.RazorpayException;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.Objects;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
-
-import java.util.Base64;
+import org.springframework.transaction.annotation.*;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
+@RequiredArgsConstructor
 public class PaymentService {
-
-    private final com.harsh.AppointDoctor.Repo.AppointmentSlotRepo slots;
+    private final AppointmentSlotRepo slots;
     private final SlotLockService locks;
-    private final PaymentRepository paymentRepo;
-    private final RazorpayClient razorpayClient;
+    private final PaymentRepository payments;
+    private final RazorpayGateway gateway;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+    @Getter @Value("${razorpay.key.id}") private String razorpayKeyId;
+    @Value("${razorpay.key.secret}") private String secret;
 
-    @Getter
-    @Value("${razorpay.key.id}")
-    private String razorpayKeyId;
+    public record Order(String id, int amount) {}
+    private record Quote(String doctor, int amount) {}
 
-    @Value("${razorpay.key.secret}")
-    private String razorpaySecret;
-
-    public PaymentService(PaymentRepository paymentRepo, RazorpayClient razorpayClient,
-                          com.harsh.AppointDoctor.Repo.AppointmentSlotRepo slots, SlotLockService locks) {
-        this.slots = slots;
-        this.locks = locks;
-        this.paymentRepo = paymentRepo;
-        this.razorpayClient = razorpayClient;
-    }
-
-    @org.springframework.transaction.annotation.Transactional
-    public Order createOrder(String slotId, String owner) throws RazorpayException {
-        if (slotId == null) throw new IllegalArgumentException("Missing slot");
-        var slot = slots.findById(slotId).orElseThrow(IllegalArgumentException::new);
+    private Quote quote(String id, String owner) {
+        var slot = slots.findById(id).orElseThrow(IllegalArgumentException::new);
         var doctor = slot.getDoctor();
-        if (doctor.getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE || slot.getStatus() != com.harsh.AppointDoctor.Enums.SlotStatus.AVAILABLE
-                || !locks.isLockedByUser(doctor.getDoctorId(), slot.getSlotDate(), slot.getSlotTime(), owner)) {
+        if (doctor.getAccountStatus()!=AccountStatus.COMPLETE || slot.getStatus()!=SlotStatus.AVAILABLE
+                || !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(LocalDateTime.now(clock))
+                || !locks.isLockedByUser(doctor.getDoctorId(),slot.getSlotDate(),slot.getSlotTime(),owner))
             throw new IllegalStateException("Reserve slot first");
-        }
-        int amountInPaise = Math.multiplyExact(doctor.getProfessional().getConsultationFees(), 100);
-        if (amountInPaise <= 0) throw new IllegalArgumentException("Invalid consultation fee");
-        JSONObject opts = new JSONObject();
-        opts.put("amount", amountInPaise);
-        opts.put("currency", "INR");
-        opts.put("receipt", "order_rcpt_" + System.currentTimeMillis());
-        opts.put("payment_capture", 1);
-        Order order = razorpayClient.orders.create(opts);
-        Payment pending = new Payment();
-        pending.setReceiptId(order.get("id"));
-        pending.setOrderId(order.get("id"));
-        pending.setCheckoutOwner(owner);
-        pending.setCheckoutSlot(slotId);
-        pending.setAmountPaise(amountInPaise);
-        pending.setDoctorId(doctor.getDoctorId());
-        paymentRepo.save(pending);
-        return order;
+        int amount = Math.multiplyExact(doctor.getProfessional().getConsultationFees(),100);
+        if (amount <= 0) throw new IllegalArgumentException("Invalid consultation fee");
+        return new Quote(doctor.getDoctorId(),amount);
     }
 
-    @org.springframework.transaction.annotation.Transactional
-    public boolean verifyCheckout(String owner, String orderId, String paymentId, String signature)
-            throws RazorpayException {
-        if (orderId == null || paymentId == null || signature == null
-                || !verifySignature(orderId, paymentId, signature)) return false;
-        Payment order = paymentRepo.lockById(orderId).orElseThrow(IllegalArgumentException::new);
-        if (order.getRefundStatus() != RefundStatus.NOT_REQUIRED || !owner.equals(order.getCheckoutOwner())) return false;
-        if (order.getPaymentId() != null) return paymentId.equals(order.getPaymentId());
-        var captured = razorpayClient.payments.fetch(paymentId);
-        if (!"captured".equals(captured.get("status")) || !"INR".equals(captured.get("currency"))
-                || !orderId.equals(captured.get("order_id"))
-                || !order.getAmountPaise().equals(captured.get("amount"))) return false;
-        if (!paymentId.equals(captured.get("id"))) return false;
-        order.setCapturedAtMs(System.currentTimeMillis());
-        order.setPaymentId(paymentId);
-        return true;
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Order createOrder(String slotId, String owner) {
+        Quote price = Objects.requireNonNull(tx.execute(status -> quote(slotId,owner)));
+        JSONObject order = gateway.createOrder(price.amount());
+        String id = order.optString("id");
+        if (!id.matches("order_[a-zA-Z0-9]+") || !matchesAmount(order,price.amount())
+                || !"INR".equals(order.optString("currency")))
+            throw new org.springframework.web.client.RestClientException("Order mismatch");
+        tx.executeWithoutResult(status -> {
+            if (!price.equals(quote(slotId,owner))) throw new IllegalStateException("Quote changed");
+            if (payments.existsById(id)) throw new IllegalStateException("Duplicate order");
+            var p = new Payment();
+            p.setReceiptId(id);
+            p.setOrderId(id);
+            p.setCheckoutOwner(owner);
+            p.setCheckoutSlot(slotId);
+            p.setAmountPaise(price.amount());
+            p.setDoctorId(price.doctor());
+            p.setOrderCreatedMs(clock.millis());
+            p.setReconcileAfterMs(clock.millis()+300000L);
+            payments.save(p);
+        });
+        return new Order(id,price.amount());
     }
 
-    @org.springframework.transaction.annotation.Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public boolean verifyCheckout(String owner,String orderId,String paymentId,String signature) {
+        if (orderId==null || paymentId==null || signature==null || !paymentId.matches("pay_[A-Za-z0-9]+")
+                || !SignatureVerifier.verify(orderId+"|"+paymentId,signature,secret)) return false;
+        var before = payments.findById(orderId).orElseThrow(IllegalArgumentException::new);
+        if (!eligible(before,owner)) return false;
+        if (before.getPaymentId()!=null) return paymentId.equals(before.getPaymentId());
+        JSONObject capture = gateway.payment(paymentId);
+        if (!paymentId.equals(capture.optString("id"))) return false;
+        return Boolean.TRUE.equals(tx.execute(status -> {
+            var p = payments.lockById(orderId).orElseThrow();
+            if (!eligible(p,owner)) return false;
+            applyCapture(p,capture,clock.millis());
+            return paymentId.equals(p.getPaymentId());
+        }));
+    }
+
+    private boolean eligible(Payment p,String owner) {
+        return owner.equals(p.getCheckoutOwner()) && p.getRefundStatus()==RefundStatus.NOT_REQUIRED
+                && p.getReviewReason()==null;
+    }
+
+    @Transactional
     public void recordCapture(JSONObject capture) {
-        String orderId = capture.getString("order_id");
-        Payment order = paymentRepo.lockById(orderId).orElse(null);
-        if (order == null || order.getCheckoutOwner() == null) return;
+        var p = payments.lockById(capture.getString("order_id")).orElse(null);
+        if (p!=null && (p.getReviewReason()==null || "STALE_AUTHORIZATION".equals(p.getReviewReason()))
+                && p.getCheckoutOwner()!=null) applyCapture(p,capture,clock.millis());
+    }
+
+    public static boolean matchesAmount(JSONObject item,Integer amount) {
+        return amount!=null && amount>0 && item.opt("amount") instanceof Number
+                && item.getBigDecimal("amount").compareTo(java.math.BigDecimal.valueOf(amount))==0;
+    }
+
+    static void applyCapture(Payment p, JSONObject capture, long now) {
         String id = capture.getString("id");
-        if (!id.matches("pay_[a-zA-Z0-9]+") || !"captured".equals(capture.getString("status"))
-                || !"INR".equals(capture.getString("currency"))
-                || !orderId.equals(order.getOrderId())
-                || !capture.getBigDecimal("amount").equals(java.math.BigDecimal.valueOf(order.getAmountPaise()))
-                || (order.getPaymentId() != null && !id.equals(order.getPaymentId()))) {
+        if (!id.matches("pay_[a-zA-Z0-9]+") || !"captured".equals(capture.optString("status"))
+                || !"INR".equals(capture.optString("currency"))
+                || !capture.getString("order_id").equals(p.getOrderId())
+                || (capture.has("amount_refunded") && capture.getBigDecimal("amount_refunded").signum()!=0)
+                || !matchesAmount(capture,p.getAmountPaise())
+                || (p.getPaymentId()!=null && !id.equals(p.getPaymentId())))
             throw new IllegalArgumentException("Capture mismatch");
+        if (p.getPaymentId()==null && p.getRefundStatus()==RefundStatus.NOT_REQUIRED) {
+            p.setPaymentId(id);
+            p.setCapturedAtMs(now);
+            p.clearWork();
         }
-        if (order.getPaymentId() == null && order.getRefundStatus() == RefundStatus.NOT_REQUIRED) {
-            order.setPaymentId(id);
-            order.setCapturedAtMs(System.currentTimeMillis());
-        }
-    }
-
-    @Value("${payment.recovery.minutes:15}")
-    private int graceMinutes = 15;
-
-    public long recoveryCutoff() {
-        return System.currentTimeMillis() - java.time.Duration.ofMinutes(Math.max(1, graceMinutes)).toMillis();
-    }
-
-    public boolean verifySignature(String orderId, String paymentId, String signature) {
-        String payload = orderId + "|" + paymentId;
-        return SignatureVerifier.verify(payload, signature, razorpaySecret);
-    }
-
-    @Value("${refund.retry.max}")
-    private int maxRetries;
-
-    @org.springframework.transaction.annotation.Transactional(propagation =
-            org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
-    public void submitRefund(String receiptId, boolean retry) {
-        var payment = paymentRepo.lockById(receiptId).orElseThrow();
-        if (payment.getPaymentId() == null || payment.getRefundId()!=null) return;
-        boolean queued=payment.getRefundStatus()==RefundStatus.QUEUED;
-        var booking = payment.getAppointmentBooking();
-        String key;
-        if (booking == null) {
-            if (queued || payment.getCapturedAtMs() == null || payment.getCapturedAtMs() > recoveryCutoff()
-                    || payment.getCheckoutOwner() == null) return;
-            key = java.util.UUID.nameUUIDFromBytes(payment.getPaymentId()
-                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-        } else {
-            var status = booking.getStatus();
-            if (status != com.harsh.AppointDoctor.Enums.AppointmentStatus.CANCEL_PENDING &&
-                    status != com.harsh.AppointDoctor.Enums.AppointmentStatus.CANCELLED &&
-                    !(status==com.harsh.AppointDoctor.Enums.AppointmentStatus.EXPIRED && (queued || retry))) return;
-            key = booking.getAppointmentId().toString();
-        }
-        if (retry) {
-            if (payment.getRefundStatus() != RefundStatus.FAILED || payment.getRefundRetryCount() >= maxRetries) return;
-            payment.setRefundRetryCount(payment.getRefundRetryCount() + 1);
-            payment.setLastRetryAt(java.time.LocalDateTime.now());
-        } else if (!queued && payment.getRefundStatus() != RefundStatus.NOT_REQUIRED) {
-            return;
-        }
-        try {
-            String auth = Base64.getEncoder()
-                    .encodeToString((razorpayKeyId + ":" + razorpaySecret).getBytes());
-
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("Authorization", "Basic " + auth);
-
-            // Keep the same key across retries after ambiguous transport failures.
-            headers.set("X-Refund-Idempotency", key);
-            // Ask for the exact full capture, even if another channel partially refunded it.
-            JSONObject body=new JSONObject();
-            if (payment.getAmountPaise()!=null && payment.getAmountPaise()>0) {
-                body.put("amount",payment.getAmountPaise());
-            } else if (queued) {
-                throw new org.json.JSONException("Missing capture amount");
-            }
-            // Legacy automatic cancellations without a stored amount retain the original full-refund request.
-            HttpEntity<String> entity = new HttpEntity<>(body.toString(), headers);
-
-            JSONObject refund = requestRefund(payment.getPaymentId(), entity);
-            if (!payment.getPaymentId().equals(refund.getString("payment_id"))
-                    || (payment.getAmountPaise() != null && payment.getAmountPaise() != refund.getInt("amount"))) {
-                throw new org.json.JSONException("Unexpected refund");
-            }
-            String providerStatus=refund.getString("status");
-            String refundId=refund.getString("id");
-            if (refundId.isBlank()) throw new org.json.JSONException("Missing refund ID");
-            payment.setRefundId(refundId);
-            payment.setRefundStatus(switch (providerStatus) {
-                case "processed" -> RefundStatus.COMPLETED;
-                case "failed" -> RefundStatus.FAILED;
-                default -> RefundStatus.INITIATED;
-            });
-        } catch (org.springframework.web.client.RestClientException | org.json.JSONException failure) {
-            payment.setRefundStatus(RefundStatus.FAILED);
-            org.slf4j.LoggerFactory.getLogger(PaymentService.class).warn("Refund requires reconciliation");
-        }
-    }
-
-    protected JSONObject requestRefund(String paymentId, HttpEntity<String> entity) {
-        var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(3000);
-        factory.setReadTimeout(10000);
-        RestTemplate restTemplate = new RestTemplate(factory);
-
-        ResponseEntity<String> response = restTemplate.postForEntity(
-                "https://api.razorpay.com/v1/payments/" + paymentId + "/refund",
-                entity,
-                String.class
-        );
-
-        return new JSONObject(response.getBody());
     }
 }

@@ -3,6 +3,7 @@ package com.harsh.AppointDoctor.Services.DoctorOnboardingService;
 
 import com.harsh.AppointDoctor.DTOs.ApiResponse;
 import com.harsh.AppointDoctor.DTOs.DoctorDTOs.*;
+import com.harsh.AppointDoctor.DTOs.DoctorPrivateProfileDTO;
 import com.harsh.AppointDoctor.DTOs.DoctorDTOs.DoctorOnboardingRequest;
 import com.harsh.AppointDoctor.Enums.AccountStatus;
 import com.harsh.AppointDoctor.Enums.Days;
@@ -278,14 +279,14 @@ public class DoctorService {
 
     }
 
-    public ResponseEntity<ApiResponse<DoctorDTO>> getDoctorDetails(String email) {
+    public ResponseEntity<ApiResponse<DoctorPrivateProfileDTO>> getDoctorDetails(String email) {
         Doctor existingDoctor = doctorRepo.findByEmail(email);
         if (existingDoctor == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(ApiResponse.error("No Doctor Details Found", 404));
         }
 
-        DoctorDTO doctorDTO = new DoctorDTO();
+        DoctorPrivateProfileDTO doctorDTO = new DoctorPrivateProfileDTO();
 
         // Map personal info
         DoctorPersonalProfileResponse personalInfo = modelMapper.map(existingDoctor, DoctorPersonalProfileResponse.class);

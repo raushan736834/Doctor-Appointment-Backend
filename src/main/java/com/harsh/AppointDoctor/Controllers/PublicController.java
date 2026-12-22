@@ -1,4 +1,7 @@
 package com.harsh.AppointDoctor.Controllers;
+import com.harsh.AppointDoctor.DTOs.PublicDoctorDetailsDTO;
+import com.harsh.AppointDoctor.DTOs.PublicDoctorSummaryDTO;
+import com.harsh.AppointDoctor.DTOs.DoctorSearchResponseDTO;
 import com.harsh.AppointDoctor.DTOs.PublicDoctor;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -53,7 +56,7 @@ public class PublicController {
                 return ResponseEntity.ok(ApiResponse.success(specialists, "", 200));
             }
         } catch (Exception e) {
-            log.error("Redis failed: {}", e.getMessage());
+            log.warn("Specialist cache read failed");
         }
 
         List<Specialist> data = repo.findByActiveTrueOrderBySpecialistAsc();
@@ -61,7 +64,7 @@ public class PublicController {
         try {
             redisService.set(RedisService.SPECIALISTS, data, 300L);
         } catch (Exception e) {
-            log.error("Redis set failed: {}", e.getMessage());
+            log.warn("Specialist cache write failed");
         }
 
         return ResponseEntity.ok(ApiResponse.success(data, "", 200));
@@ -70,7 +73,7 @@ public class PublicController {
 
 
     @PostMapping("/nearby")
-    public ResponseEntity<?> findNearbyDoctors(@RequestBody NearbyDoctorRequest request) {
+    public ResponseEntity<ApiResponse<List<DoctorSearchResponseDTO>>> findNearbyDoctors(@RequestBody NearbyDoctorRequest request) {
 
         String city = locationService.reverseGeocode(request.getLatitude(),request.getLongitude());
         List<DoctorProfile> doctors = doctorService.searchDoctorsByCityAndSpecialist(city, request.getSpecialist());
@@ -78,18 +81,13 @@ public class PublicController {
     }
 
     @GetMapping("/search")
-    public ResponseEntity<ApiResponse<?>> getDoctorDetails(@RequestParam String keyword){
-        List<Doctor> doctors = null;
-        try {
-            doctors = doctorService.searchDoctorDetails(keyword);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+    public ResponseEntity<ApiResponse<List<PublicDoctorSummaryDTO>>> getDoctorDetails(@RequestParam String keyword){
+        List<Doctor> doctors = doctorService.searchDoctorDetails(keyword);
         return new ResponseEntity<>(ApiResponse.success(doctors.stream().map(PublicDoctor::summary).toList(), "Doctors fetched successfully", 200), HttpStatus.OK);
     }
 
     @GetMapping("/searchByCityAndSpecialist")
-    public ResponseEntity<ApiResponse<?>> getDoctorByCityAndSpecialist(@RequestParam String city, @RequestParam String specialist){
+    public ResponseEntity<ApiResponse<List<DoctorSearchResponseDTO>>> getDoctorByCityAndSpecialist(@RequestParam String city, @RequestParam String specialist){
         try {
             List<DoctorProfile> doctors = doctorService.searchDoctorsByCityAndSpecialist(city, specialist);
             return ResponseEntity.ok(ApiResponse.success(doctors.stream().map(PublicDoctor::legacy).toList(),"",200));
@@ -121,7 +119,7 @@ public class PublicController {
     }
 
     @GetMapping("/getDoctor/{doctorId}")
-    public ResponseEntity<ApiResponse<?>> getDoctorDetailById(@PathVariable String doctorId){
+    public ResponseEntity<ApiResponse<PublicDoctorDetailsDTO>> getDoctorDetailById(@PathVariable String doctorId){
         Doctor doctorDetails = doctorService.getDoctorById(doctorId);
         if (doctorDetails != null) {
             return new ResponseEntity<>(ApiResponse.success(PublicDoctor.detail(doctorDetails),"",200), HttpStatus.OK);

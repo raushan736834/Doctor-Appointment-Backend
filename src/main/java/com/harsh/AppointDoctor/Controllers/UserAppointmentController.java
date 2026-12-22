@@ -27,6 +27,14 @@ public class UserAppointmentController {
         return ResponseEntity.ok(ApiResponse.success(booking.getAppointmentId(), "Appointment booked", 200));
     }
 
+    @GetMapping("/appointments/{id}/receipt")
+    public ResponseEntity<?> receipt(@PathVariable java.util.UUID id, Authentication patient) {
+        var receipt = appointmentService.receipt(id, patient.getName());
+        if (receipt.isEmpty()) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(ApiResponse.success(receipt.get(), "Appointment details", 200));
+    }
+
     @GetMapping("/appointments/{id}/cancellation-policy")
     public ApiResponse<?> policy(Authentication authentication, @PathVariable java.util.UUID id) {
         return ApiResponse.success(java.util.Map.of("eligible",
@@ -35,9 +43,9 @@ public class UserAppointmentController {
 
     @GetMapping("/appointments")
     public ApiResponse<?> list(Authentication authentication,
-                               @RequestParam(defaultValue = "ALL") AppointmentFilter filter,
-                               @RequestParam(defaultValue = "0") int page,
-                               @RequestParam(defaultValue = "10") int size) {
+                              @RequestParam(defaultValue = "ALL") AppointmentFilter filter,
+                              @RequestParam(defaultValue = "0") int page,
+                              @RequestParam(defaultValue = "10") int size) {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Invalid pagination");
         }

@@ -6,6 +6,7 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
+@lombok.extern.slf4j.Slf4j
 @Service
 public class MailService {
     @Autowired
@@ -21,9 +22,9 @@ public class MailService {
 
             mailSender.send(message);
 
-            System.out.println("Mail Sent successfully...");
+            
         } catch(MailException e) {
-            System.out.println("Error sending email: "+ e.getMessage());
+            log.warn("Email delivery failed ({})", e.getClass().getSimpleName());
         }
     }
 }

@@ -1,39 +1,43 @@
 package com.harsh.AppointDoctor.DTOs;
 
-import com.harsh.AppointDoctor.Models.DoctorOnboarding.*;
+import com.harsh.AppointDoctor.Models.DoctorOnboarding.Doctor;
 import com.harsh.AppointDoctor.Models.DoctorProfile;
+import com.harsh.AppointDoctor.DTOs.PublicDoctorDetailsDTO.*;
 import java.util.List;
 
-// Public allowlists. Keep clinic contacts separate from personal contacts.
-public record PublicDoctor(String doctorId,String firstName,String lastName,String city,String state,
-        String gender,byte[] profileImage,double averageRating,int totalRatings,
-        Professional professional,Clinic clinicInfos,List<Degree> doctorEducation) {
-    public record Professional(String specialization,String subSpeciality,String yearOfExp,
-            int consultationFees,String currentHospital,String bio,String languageKnown){}
-    public record Clinic(String clinicName,String clinicType,String clinicAddress,String clinicCity,
-            String clinicState,String clinicPincode,String clinicPhone,String clinicEmail,
-            String consultationDuration,List<Hours> operatingHours){}
-    public record Hours(String days,String open,String close,Boolean isClosedToday){}
-    public record Degree(String schoolName,String degreeName,int completionYear){}
-    public record Legacy(String id,String doctorName,String specialization,int consultationFees,
-            int experienceYears,String profilePhoto,String gender,String locality,String clinicName,String city,String state){}
-    public static Legacy legacy(DoctorProfile d){
-        return new Legacy(d.getId(),d.getDoctorName(),d.getSpecialization(),d.getConsultationFees(),
-                d.getExperienceYears(),d.getProfilePhoto(),d.getGender(),d.getLocality(),d.getClinicName(),d.getCity(),d.getState());
+/** Map only approved public fields. City and state come from the clinic. */
+public final class PublicDoctor {
+    private PublicDoctor() {}
+
+    public static DoctorSearchResponseDTO legacy(DoctorProfile d) {
+        return new DoctorSearchResponseDTO(d.getId(), d.getId(), d.getDoctorName(), d.getSpecialization(),
+                d.getConsultationFees(), d.getExperienceYears(), d.getClinicName(), d.getCity(), d.getState());
     }
-    public static PublicDoctor summary(Doctor d){return from(d,false);}
-    public static PublicDoctor detail(Doctor d){return from(d,true);}
-    private static PublicDoctor from(Doctor d,boolean detail){
-        var p=d.getProfessional();
-        var c=d.getClinicInfos();
-        return new PublicDoctor(d.getDoctorId(),d.getFirstName(),d.getLastName(),c==null?null:c.getClinicCity(),
-                c==null?null:c.getClinicState(),d.getGender(),d.getProfileImage(),d.getAverageRating(),d.getTotalRatings(),
-                p==null?null:new Professional(p.getSpecialization(),p.getSubSpeciality(),p.getYearOfExp(),
-                    p.getConsultationFees(),p.getCurrentHospital(),detail?p.getBio():null,p.getLanguageKnown()),
-                c==null?null:new Clinic(c.getClinicName(),c.getClinicType(),c.getClinicAddress(),c.getClinicCity(),
-                    c.getClinicState(),c.getClinicPincode(),detail?c.getClinicPhone():null,detail?c.getClinicEmail():null,
-                    c.getConsultationDuration(),c.getOperatingHours().stream().map(h->new Hours(
-                        h.getDays()==null?null:h.getDays().name(),h.getOpen(),h.getClose(),h.getIsClosedToday())).toList()),
-                detail?d.getDoctorEducation().stream().map(e->new Degree(e.getSchoolName(),e.getDegreeName(),e.getCompletionYear())).toList():List.of());
+
+    public static PublicDoctorSummaryDTO summary(Doctor d) {
+        var p = d.getProfessional();
+        var c = d.getClinicInfos();
+        return new PublicDoctorSummaryDTO(d.getDoctorId(), d.getFirstName(), d.getLastName(),
+                c == null ? null : c.getClinicCity(), c == null ? null : c.getClinicState(),
+                d.getAverageRating(), d.getTotalRatings(),
+                p == null ? null : new PublicDoctorSummaryDTO.Professional(
+                        p.getSpecialization(), p.getYearOfExp(), p.getConsultationFees()),
+                c == null ? null : new PublicDoctorSummaryDTO.Clinic(
+                        c.getClinicName(), c.getClinicCity(), c.getClinicState()));
+    }
+
+    public static PublicDoctorDetailsDTO detail(Doctor d) {
+        var summary = summary(d);
+        var c = d.getClinicInfos();
+        var clinic = c == null ? null : new Clinic(c.getClinicName(), c.getClinicAddress(),
+                c.getClinicCity(), c.getClinicState(), c.getClinicPhone(), c.getClinicEmail(), c.getConsultationDuration(),
+                c.getOperatingHours() == null ? List.of() : c.getOperatingHours().stream()
+                        .map(h -> new Hours(h.getDays() == null ? null : h.getDays().name(),
+                                h.getOpen(), h.getClose(), h.getIsClosedToday())).toList());
+        return new PublicDoctorDetailsDTO(summary.doctorId(), summary.firstName(), summary.lastName(),
+                summary.city(), summary.state(), summary.averageRating(), summary.totalRatings(),
+                summary.professional(), clinic, d.getDoctorEducation() == null ? List.of() :
+                d.getDoctorEducation().stream().map(e -> new Degree(
+                        e.getSchoolName(), e.getDegreeName(), e.getCompletionYear())).toList());
     }
 }

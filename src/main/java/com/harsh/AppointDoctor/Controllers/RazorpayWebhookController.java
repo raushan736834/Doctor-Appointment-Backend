@@ -74,14 +74,17 @@ public class RazorpayWebhookController {
         JSONObject refund = event.getJSONObject("payload").getJSONObject("refund").getJSONObject("entity");
         String id = refund.getString("id");
         Payment payment = paymentRepo.findByPaymentId(refund.getString("payment_id"));
-        if (payment == null || payment.getRefundStatus() == RefundStatus.COMPLETED) return;
-        if (payment.getAmountPaise() != null && payment.getAmountPaise() != refund.getInt("amount")) return;
-        // A timeout may leave us without the provider refund ID.
-        if (payment.getRefundId() == null) {
-            if (payment.getRefundStatus() != RefundStatus.FAILED &&
-                    payment.getRefundStatus() != RefundStatus.QUEUED) return;
-            payment.setRefundId(id);
-        } else if (!id.equals(payment.getRefundId())) return;
+        if (payment == null || payment.getRefundStatus()==null ||
+                payment.getRefundStatus()==RefundStatus.NOT_REQUIRED ||
+                payment.getRefundStatus()==RefundStatus.COMPLETED) return;
+        if (!id.matches("rfnd_[A-Za-z0-9]+") ||
+                (payment.getRefundId()!=null && !id.equals(payment.getRefundId())) ||
+                !PaymentService.matchesAmount(refund,payment.getAmountPaise()) ||
+                !"INR".equals(refund.optString("currency")) ||
+                !(result==RefundStatus.COMPLETED ? "processed" : "failed").equals(refund.optString("status"))) return;
+        payment.clearWork();
+        payment.setRefundId(id);
         payment.setRefundStatus(result);
+        if (result==RefundStatus.FAILED) payment.setReviewReason("PROVIDER_FAILED");
     }
 }

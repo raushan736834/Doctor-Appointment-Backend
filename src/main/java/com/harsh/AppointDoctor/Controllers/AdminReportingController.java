@@ -19,6 +19,17 @@ import static org.springframework.http.HttpStatus.*;
 public class AdminReportingController {
     private final EntityManager db;
     private final Clock clock;
+    private final com.harsh.AppointDoctor.Services.PaymentReconciler reconciler;
+    private final org.springframework.transaction.support.TransactionTemplate tx;
+
+    @PostMapping("/payments/{receipt}/reconcile")
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public ApiResponse<?> reconcile(@PathVariable String receipt,Principal actor) {
+        if (!reconciler.reconcile(receipt,true)) throw new ResponseStatusException(CONFLICT);
+        tx.executeWithoutResult(status -> db.persist(new AdminEvent(actor.getName(),"PAYMENT_CHECK",receipt)));
+        return ApiResponse.success(true,"Check finished",200);
+    }
+
     private static final String PATIENTS = " from Users u join u.roles r where r=com.harsh.AppointDoctor.Enums.Role.USER";
     private static final String CAPTURED = " from Payment p where p.paymentId is not null and p.capturedAtMs is not null";
     private long total(String query) {
@@ -45,6 +56,7 @@ public class AdminReportingController {
         stats.put("completed",total("select count(a) from AppointmentBooking a where a.status='COMPLETED'"));
         stats.put("cancelled",total("select count(a) from AppointmentBooking a where a.status='CANCELLED'"));
         stats.put("openTickets",total("select count(c) from ContactUs c where c.resolved=false"));
+        stats.put("paymentReviews",total("select count(p) from Payment p where p.reviewReason is not null"));
         stats.put("capturedPaise",total("select coalesce(sum(p.amountPaise),0)"+CAPTURED));
         stats.put("refundedPaise",total("select coalesce(sum(p.amountPaise),0)"+CAPTURED+" and p.refundStatus='COMPLETED'"));
         stats.put("trend",trend);
@@ -57,7 +69,7 @@ public class AdminReportingController {
         "patients",new Report("distinct u.email,u.firstName,u.lastName,case when size(u.roles)>1 then 'Mixed roles' else cast(u.userStatus as string) end,u.sessionVersion",PATIENTS,"u.email"),
         "directory",new Report("d.doctorId,d.firstName,d.lastName,d.accountStatus"," from Doctor d","d.doctorId"),
         "appointments",new Report("a.appointmentId,a.slot.slotDate,a.slot.slotTime,a.slot.doctor.doctorId,a.status,a.selectedPayment"," from AppointmentBooking a","a.slot.slotDate desc,a.slot.slotTime desc,a.appointmentId"),
-        "payments",new Report("p.orderId,p.capturedAtMs,p.amountPaise,p.refundStatus,p.refundId,b.appointmentId,b.status,p.receiptId,p.paymentId,b.selectedPayment"," from Payment p left join p.appointmentBooking b","p.capturedAtMs desc,p.receiptId"),
+        "payments",new Report("p.orderId,p.capturedAtMs,p.amountPaise,p.refundStatus,p.refundId,b.appointmentId,b.status,p.receiptId,p.paymentId,b.selectedPayment,p.reviewReason"," from Payment p left join p.appointmentBooking b","case when p.reviewReason is null then 1 else 0 end,p.capturedAtMs desc,p.receiptId"),
         "specializations",new Report("s.id,s.specialist,s.specialistOf,s.description"," from Specialist s","s.specialist,s.id"),
         "support",new Report("c.id,c.email,c.subject,c.message,c.resolved"," from ContactUs c","c.resolved,c.id desc"),
         "notifications",new Report("n.id,n.title,n.type,n.createdAt,n.isRead"," from Notification n","n.id desc"),

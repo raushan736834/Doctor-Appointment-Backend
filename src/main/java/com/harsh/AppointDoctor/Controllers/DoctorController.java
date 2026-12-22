@@ -3,6 +3,7 @@ package com.harsh.AppointDoctor.Controllers;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.harsh.AppointDoctor.DTOs.ApiResponse;
 import com.harsh.AppointDoctor.DTOs.DoctorDTOs.*;
+import com.harsh.AppointDoctor.DTOs.DoctorPrivateProfileDTO;
 import com.harsh.AppointDoctor.DTOs.DoctorDTOs.DoctorOnboardingRequest;
 import com.harsh.AppointDoctor.Models.DoctorOnboarding.Doctor;
 import com.harsh.AppointDoctor.Models.DoctorOnboarding.DoctorClinicInfo;
@@ -140,13 +141,13 @@ public class DoctorController {
     public ResponseEntity<ApiResponse<?>> saveOnboarding(@RequestBody DoctorOnboardingRequest request, Principal principal) {
         doctorService.bindRegistration(request, principal.getName());
         Doctor saved = doctorService.saveDoctorOnboarding(request);
-        return ResponseEntity.ok(ApiResponse.success(saved,"",200));
+        return ResponseEntity.ok(ApiResponse.success(java.util.Map.of("doctorId", saved.getDoctorId()),"",200));
     }
 
 
 
     @GetMapping("/getDoctorDetails")
-    public ResponseEntity<ApiResponse<DoctorDTO>> getDoctorDetails(Principal principal){
+    public ResponseEntity<ApiResponse<DoctorPrivateProfileDTO>> getDoctorDetails(Principal principal){
         try {
             String email = principal.getName();
             return doctorService.getDoctorDetails(email);

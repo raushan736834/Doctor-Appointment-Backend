@@ -1,4 +1,6 @@
 package com.harsh.AppointDoctor.Controllers;
+import com.harsh.AppointDoctor.DTOs.DoctorSearchResponseDTO;
+import com.harsh.AppointDoctor.DTOs.DoctorPrivateProfileDTO;
 import com.harsh.AppointDoctor.DTOs.PublicDoctor;
 
 import com.harsh.AppointDoctor.DTOs.ApiResponse;
@@ -20,23 +22,23 @@ public class DoctorProfileController {
     private final DoctorProfileService doctorService;
 
     @GetMapping("/{email}")
-    public ResponseEntity<ApiResponse<?>> fetchDoctorProfile(@PathVariable String email) {
+    public ResponseEntity<ApiResponse<DoctorPrivateProfileDTO.Legacy>> fetchDoctorProfile(@PathVariable String email) {
         com.harsh.AppointDoctor.Utility.CurrentPatient.requireOwner(email);
         DoctorProfile doctors = doctorService.getDoctorData(email);
         if (doctors == null) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
-        return new ResponseEntity<>(ApiResponse.success(doctors,"",200), HttpStatus.OK);
+        return new ResponseEntity<>(ApiResponse.success(DoctorPrivateProfileDTO.legacy(doctors),"",200), HttpStatus.OK);
     }
 
     @PutMapping("/addDoctor")
-    public ResponseEntity<ApiResponse<DoctorProfile>> addDoctor(@RequestBody DoctorProfile doctor) {
+    public ResponseEntity<ApiResponse<DoctorSearchResponseDTO>> addDoctor(@RequestBody DoctorProfile doctor) {
         DoctorProfile saved = doctorService.saveDoctor(doctor);
-        return ResponseEntity.ok(ApiResponse.success(saved,"",200));
+        return ResponseEntity.ok(ApiResponse.success(PublicDoctor.legacy(saved),"",200));
     }
 
     @GetMapping("/getAllDoctor")
-    public ResponseEntity<ApiResponse<List<PublicDoctor.Legacy>>> getAll() {
+    public ResponseEntity<ApiResponse<List<DoctorSearchResponseDTO>>> getAll() {
         List<DoctorProfile> list = doctorService.getAllDoctors();
         return ResponseEntity.ok(ApiResponse.success(list.stream().map(PublicDoctor::legacy).toList(),"",200));
     }
@@ -45,7 +47,7 @@ public class DoctorProfileController {
     public ResponseEntity<ApiResponse<?>> saveDoctors(@RequestBody List<DoctorProfile> doctors) {
         try {
             List<DoctorProfile> savedDoctors = doctorService.saveAllDoctors(doctors);
-            return new ResponseEntity<>(ApiResponse.success(savedDoctors,"",201), HttpStatus.CREATED);
+            return new ResponseEntity<>(ApiResponse.success(savedDoctors.stream().map(PublicDoctor::legacy).toList(),"",201), HttpStatus.CREATED);
         } catch (Exception e) {
             return new ResponseEntity<>(ApiResponse.error("Request could not be completed",500), HttpStatus.INTERNAL_SERVER_ERROR);
         }

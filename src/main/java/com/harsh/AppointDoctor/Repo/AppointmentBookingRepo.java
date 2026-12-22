@@ -28,6 +28,8 @@ public interface AppointmentBookingRepo
         or p.refundStatus=com.harsh.AppointDoctor.Enums.RefundStatus.QUEUED
         """)
     List<UUID> pendingRefundIds();
+    @Query("select b.appointmentId from AppointmentBooking b join b.payment p where b.status='CANCEL_PENDING' and p.refundStatus in ('INITIATED','COMPLETED') order by b.appointmentId")
+    List<UUID> readyCancellations(Pageable page);
 
 
     @Query(value = """
@@ -71,6 +73,8 @@ public interface AppointmentBookingRepo
             LocalDate today, java.time.LocalTime now, Pageable pageable);
 
     /* ---------------- BASIC ---------------- */
+
+    java.util.Optional<AppointmentBooking> findByAppointmentIdAndEmail(UUID appointmentId, String email);
 
     java.util.Optional<AppointmentBooking> findByRequestKey(String requestKey);
 

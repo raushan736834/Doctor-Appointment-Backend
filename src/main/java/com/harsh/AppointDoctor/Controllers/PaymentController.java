@@ -2,7 +2,6 @@ package com.harsh.AppointDoctor.Controllers;
 
 import com.harsh.AppointDoctor.DTOs.ApiResponse;
 import com.harsh.AppointDoctor.Services.PaymentService;
-import com.razorpay.RazorpayException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.ResponseEntity;
@@ -22,16 +21,15 @@ public class PaymentController {
                          @NotNull @Pattern(regexp="[a-fA-F0-9]{64}") String razorpay_signature) {}
 
     @PostMapping("/create-order")
-    public ResponseEntity<?> createOrder(@Valid @RequestBody CreateOrder req, Principal actor)
-            throws RazorpayException {
+    public ResponseEntity<?> createOrder(@Valid @RequestBody CreateOrder req, Principal actor) {
         var order = paymentService.createOrder(req.slotId(), actor.getName());
-        Map<String, Object> result = Map.of("orderId", order.get("id"), "amount", order.get("amount"),
-                "currency", order.get("currency"), "key", paymentService.getRazorpayKeyId());
+        Map<String, Object> result = Map.of("orderId", order.id(), "amount", order.amount(),
+                "currency", "INR", "key", paymentService.getRazorpayKeyId());
         return ResponseEntity.ok(ApiResponse.success(result, "", 200));
     }
 
     @PostMapping("/verify")
-    public ResponseEntity<?> verify(@Valid @RequestBody Verify req, Principal actor) throws RazorpayException {
+    public ResponseEntity<?> verify(@Valid @RequestBody Verify req, Principal actor) {
         if (!paymentService.verifyCheckout(actor.getName(), req.razorpay_order_id(),
                 req.razorpay_payment_id(), req.razorpay_signature())) throw new IllegalArgumentException();
         return ResponseEntity.ok(ApiResponse.success(null, "success", 200));

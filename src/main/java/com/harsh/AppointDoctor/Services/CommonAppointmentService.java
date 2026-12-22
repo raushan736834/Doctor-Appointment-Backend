@@ -68,6 +68,9 @@ public class CommonAppointmentService {
             if (payment == null || payment.getPaymentId() == null) {
                 throw new IllegalStateException("Missing payment");
             }
+            if (payment.getRefundStatus() == com.harsh.AppointDoctor.Enums.RefundStatus.NOT_REQUIRED) {
+                payment.setRefundStatus(com.harsh.AppointDoctor.Enums.RefundStatus.QUEUED);
+            }
             appointment.setStatus(AppointmentStatus.CANCEL_PENDING);
             eventPublisher.publishEvent(new RefundRequested(appointment.getAppointmentId()));
         } else {
@@ -113,7 +116,7 @@ public class CommonAppointmentService {
 
     private void performCancellation(AppointmentBooking appointment) {
         appointment.setStatus(AppointmentStatus.CANCELLED);
-        appointment.getSlot().setStatus(SlotStatus.AVAILABLE);
+        slotRepo.lockById(appointment.getSlot().getSlotId()).orElseThrow().setStatus(SlotStatus.AVAILABLE);
         appointmentRepo.save(appointment);
     }
 

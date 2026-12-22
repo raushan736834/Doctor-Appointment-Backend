@@ -29,6 +29,25 @@ public class UserAppointmentService {
     private final SlotLockService lockService;
     private final com.harsh.AppointDoctor.Repo.PaymentRepository payments;
 
+    public record Receipt(java.util.UUID appointmentId, String doctorName, LocalDate date, LocalTime time,
+                          String zone, AppointmentStatus status, String paymentMethod, String doctorId,
+                          boolean canCancel, boolean upcoming) {}
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<Receipt> receipt(java.util.UUID id, String email) {
+        return appointmentRepo.findByAppointmentIdAndEmail(id, email).map(booking -> {
+            var slot = booking.getSlot();
+            var doctor = slot.getDoctor();
+            var name = java.util.stream.Stream.of(doctor.getFirstName(), doctor.getLastName())
+                    .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.joining(" "));
+            return new Receipt(id, name, slot.getSlotDate(), slot.getSlotTime(), clock.getZone().getId(),
+                    booking.getStatus(), booking.getSelectedPayment(), doctor.getDoctorId(),
+                    CancellationPolicy.eligible(booking, clock),
+                    (booking.getStatus() == AppointmentStatus.BOOKED || booking.getStatus() == AppointmentStatus.RESCHEDULED)
+                            && slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock)));
+        });
+    }
+
     @Transactional
     public AppointmentBooking confirmBooking(
             String slotId,
@@ -76,7 +95,7 @@ public class UserAppointmentService {
             payment = payments.lockById(payment.getOrderId()).orElseThrow(IllegalArgumentException::new);
             if (!userEmail.equals(payment.getCheckoutOwner()) || !slotId.equals(payment.getCheckoutSlot())
                     || !slot.getDoctor().getDoctorId().equals(payment.getDoctorId())
-                    || payment.getPaymentId() == null || payment.getAppointmentBooking() != null
+                    || payment.getPaymentId() == null || payment.getReviewReason()!=null || payment.getAppointmentBooking() != null
                     || payment.getRefundStatus() != com.harsh.AppointDoctor.Enums.RefundStatus.NOT_REQUIRED) {
                 throw new IllegalStateException("Verified payment required");
             }
