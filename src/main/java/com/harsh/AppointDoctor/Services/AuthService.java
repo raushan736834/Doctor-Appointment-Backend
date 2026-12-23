@@ -47,12 +47,12 @@ public class AuthService {
 
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(12);
 
-    public ApiResponse<?> getCurrentUser(String email,long version) {
+    public ApiResponse<?> getCurrentUser(String email,long version,boolean mfa) {
         Users user = repo.findByEmail(email);
         if (user == null) throw new RuntimeException("User Not Found");
 
         String fullName = user.getFirstName() + " " + user.getLastName();
-        String accessToken = jwtService.generateAccessToken(email,version); // Generate token
+        String accessToken = jwtService.generateAccessToken(email,version,mfa); // Generate token
 
         if (user.getRoles().contains(Role.DOCTOR)) {
             Doctor doctor = doctorRepo.findByEmail(email);

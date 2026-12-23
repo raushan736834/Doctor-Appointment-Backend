@@ -14,7 +14,10 @@ public class Broadcast {
     @Enumerated(EnumType.STRING) private Audience audience;
     private String title;
     @Column(length=1000) private String message;
-    @Enumerated(EnumType.STRING) private State state=State.DRAFT;
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(length=20,nullable=false)
+    private State state=State.DRAFT;
     private long createdAt;
     private Long confirmedAt;
     private Long scheduledAt;

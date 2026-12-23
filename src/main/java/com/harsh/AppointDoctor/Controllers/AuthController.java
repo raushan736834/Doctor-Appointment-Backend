@@ -33,6 +33,8 @@ public class AuthController {
 
     private final AuthService service;
     private final JWTService jwtUtil;
+    private final com.harsh.AppointDoctor.Services.AdminAccess access;
+    private final com.harsh.AppointDoctor.Services.AdminFactor factor;
     private final MailService mailService;
     private final DoctorRepo doctorRepo;
     private final UserRepo userRepo;
@@ -66,7 +68,7 @@ public class AuthController {
 
             String email = jwtUtil.extractEmail(refreshToken);
 
-            ApiResponse<?> userInfo = service.getCurrentUser(email,jwtUtil.sessionVersion(refreshToken));
+            ApiResponse<?> userInfo = service.getCurrentUser(email,jwtUtil.sessionVersion(refreshToken),jwtUtil.hasFactor(refreshToken));
             return ResponseEntity.ok(userInfo);
         } catch (Exception e) {
             log.warn("Authentication request failed");
@@ -111,8 +113,17 @@ public class AuthController {
             if (authentication.isAuthenticated()) {
                 String email = authentication.getName();
                 long version=((com.harsh.AppointDoctor.Models.UserPrincipal)authentication.getPrincipal()).sessionVersion();
-                String accessToken = jwtUtil.generateAccessToken(email,version);
-                String refreshToken = jwtUtil.generateRefreshToken(email,version);
+                boolean admin=authentication.getAuthorities().stream().anyMatch(a->"ROLE_ADMIN".equals(a.getAuthority()));
+                if(admin){
+                    if(access.scope(email)==com.harsh.AppointDoctor.Services.AdminAccess.Scope.NONE)
+                        return ResponseEntity.status(403).body(ApiResponse.error("Administrator access is not assigned.",403));
+                    if(loginRequest.getAdminCode()==null || loginRequest.getAdminCode().isBlank())
+                        return ResponseEntity.status(401).body(ApiResponse.error("ADMIN_CODE_REQUIRED",401));
+                    if(!factor.verify(email,loginRequest.getAdminCode()))
+                        return ResponseEntity.status(401).body(ApiResponse.error("Invalid or expired authenticator code. Check your code or try later.",401));
+                }
+                String accessToken = jwtUtil.generateAccessToken(email,version,admin);
+                String refreshToken = jwtUtil.generateRefreshToken(email,version,admin);
                 Cookie refreshCookie = new Cookie("refreshToken", refreshToken);
                 refreshCookie.setHttpOnly(true);
                 refreshCookie.setSecure(true);
@@ -285,10 +296,10 @@ public class AuthController {
             String email = jwtUtil.extractEmail(refreshToken);
 
             long version=jwtUtil.sessionVersion(refreshToken);
-            String newAccessToken = jwtUtil.generateAccessToken(email,version);
+            String newAccessToken = jwtUtil.generateAccessToken(email,version,jwtUtil.hasFactor(refreshToken));
 
             // Optionally generate new refresh token (token rotation)
-            String newRefreshToken = jwtUtil.generateRefreshToken(email,version);
+            String newRefreshToken = jwtUtil.generateRefreshToken(email,version,jwtUtil.hasFactor(refreshToken));
 
 
 

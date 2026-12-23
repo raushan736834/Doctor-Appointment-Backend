@@ -46,13 +46,14 @@ public class JWTService {
         return user!=null && user.getUserStatus()!=com.harsh.AppointDoctor.Enums.UserAccountStatus.BLOCKED && user.getSessionVersion()==version;
     }
 
-    public String generateAccessToken(String email) {
-        return generateAccessToken(email,accounts.findByEmail(email).getSessionVersion());
+    public String generateAccessToken(String email,boolean mfa) {
+        return generateAccessToken(email,accounts.findByEmail(email).getSessionVersion(),mfa);
     }
 
-    public String generateAccessToken(String email,long version) {
+    public String generateAccessToken(String email,long version,boolean mfa) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("sessionVersion",version);
+        if(mfa)claims.put("adminMfa",true);
         claims.put("type", "access");
 
         return Jwts.builder()
@@ -67,9 +68,16 @@ public class JWTService {
     }
 
     public String generateRefreshToken(String email,long version) {
+        return generateRefreshToken(email,version,false);
+    }
+    public boolean hasFactor(String token){
+        return Boolean.TRUE.equals(extractAllClaims(token).get("adminMfa",Boolean.class));
+    }
+    public String generateRefreshToken(String email,long version,boolean mfa) {
         String tokenId = UUID.randomUUID().toString();
         Map<String, Object> claims = new HashMap<>();
         claims.put("sessionVersion",version);
+        if(mfa)claims.put("adminMfa",true);
         claims.put("type", "refresh");
         claims.put("tokenId", tokenId);
 
@@ -123,6 +131,7 @@ public class JWTService {
         final String email = extractEmail(token);
         final String tokenType = extractTokenType(token);
         return (userDetails instanceof com.harsh.AppointDoctor.Models.UserPrincipal principal
+                && (!principal.getAuthorities().contains(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN")) || hasFactor(token))
                 && principal.isEnabled() && sessionVersion(token)==principal.sessionVersion()
                 && email.equals(userDetails.getUsername())
                 && "access".equals(tokenType)
@@ -134,6 +143,7 @@ public class JWTService {
             final String tokenType = extractTokenType(token);
             final String tokenId = extractTokenId(token);
             return "refresh".equals(tokenType) && current(extractEmail(token),sessionVersion(token))
+                    && (hasFactor(token)||!accounts.findByEmail(extractEmail(token)).getRoles().contains(com.harsh.AppointDoctor.Enums.Role.ADMIN))
                     && !isTokenExpired(token)
                     && version(extractEmail(token)).equals(tokens.opsForValue().get("auth:refresh:" + tokenId));
         } catch (Exception e) {

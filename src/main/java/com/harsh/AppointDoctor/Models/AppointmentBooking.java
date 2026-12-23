@@ -36,6 +36,7 @@ public class AppointmentBooking {
 
     private String reason;
     private String cancelledBy;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Long pendingCancellationEvent;
     @com.fasterxml.jackson.annotation.JsonIgnore private Long completedAt;
     @com.fasterxml.jackson.annotation.JsonIgnore private String completedBy;
 

@@ -92,6 +92,7 @@ public class DoctorAppointmentService {
         var now=clock.instant();
         if (slot.getSlotDate().atTime(slot.getSlotTime()).atZone(clock.getZone()).toInstant().isAfter(now))
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Visit has not started");
+        appointment.setPendingCancellationEvent(null);
         appointment.setCompletedAt(now.toEpochMilli());
         appointment.setCompletedBy(doctorEmail);
         appointment.setStatus(AppointmentStatus.COMPLETED);

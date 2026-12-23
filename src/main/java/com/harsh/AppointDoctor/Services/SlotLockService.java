@@ -53,6 +53,15 @@ public class SlotLockService {
 
     public void releaseLock(AppointmentSlot slot, String userEmail) {
 
+        scheduleRelease(slot,userEmail,false);
+    }
+
+    // Admin holds are created only for a single transaction and cannot be reused.
+    public void releaseTemporaryHold(AppointmentSlot slot,String owner) {
+        scheduleRelease(slot,owner,true);
+    }
+
+    private void scheduleRelease(AppointmentSlot slot,String userEmail,boolean onRollback) {
         String redisKey = key(
                 slot.getDoctor().getDoctorId(),
                 slot.getSlotDate(),
@@ -67,12 +76,13 @@ public class SlotLockService {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
                         @Override
-                        public void afterCommit() {
+                        public void afterCompletion(int status) {
+                            if (!onRollback && status != STATUS_COMMITTED) return;
                             try {
                                 unlock.run();
                             } catch (org.springframework.dao.DataAccessException failure) {
                                 org.slf4j.LoggerFactory.getLogger(SlotLockService.class)
-                                        .warn("Lock release failed after commit, waiting for expiry");
+                                        .warn("Lock release failed after transaction, waiting for expiry");
                             }
                         }
                     });

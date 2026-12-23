@@ -68,6 +68,8 @@ public class SecurityConfig {
                 }))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(request -> request
+                                // Preserve the original HTTP error on internal servlet redispatch.
+                                .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                                 .requestMatchers(HttpMethod.POST, "/webhook/razorpay").permitAll()
                                 .requestMatchers(HttpMethod.GET, "/appointment/user/appointments",
                                         "/appointment/user/appointments/*/receipt", "/appointment/user/appointments/*/cancellation-policy", "/api/payment/history")
@@ -84,6 +86,16 @@ public class SecurityConfig {
                                 .requestMatchers("/ws/**", "/auth/login", "/auth/signup", "/auth/forget", "/auth/forget/verify",
                                         "/auth/reset", "/auth/logout", "/auth/refresh-token", "/auth/me",
                                         "/api/public/**", "/document").permitAll()
+                                .requestMatchers("/admin/dashboard","/admin/scope","/admin/search")
+                                        .hasAnyRole("ADMIN","ADMIN_FINANCE","ADMIN_SUPPORT")
+                                .requestMatchers("/admin/reports/financial-audit","/admin/reports/payments","/admin/payments/*/reconcile",
+                                        "/admin/appointments/*/full-refund").hasAnyRole("ADMIN","ADMIN_FINANCE")
+                                .requestMatchers(HttpMethod.GET,"/admin/appointments/*/details")
+                                        .hasAnyRole("ADMIN","ADMIN_SUPPORT","ADMIN_FINANCE")
+                                .requestMatchers("/admin/appointments/*/change","/admin/appointments/*/slots")
+                                        .hasAnyRole("ADMIN","ADMIN_SUPPORT")
+                                .requestMatchers("/admin/reports/support","/admin/support/*","/admin/reports/patients",
+                                        "/admin/reports/appointments","/admin/reports/directory").hasAnyRole("ADMIN","ADMIN_SUPPORT")
                                 .requestMatchers("/actuator/**").hasRole("ADMIN")
                                 .requestMatchers("/admin/**", "/api/doctors/onboarding").hasRole("ADMIN")
                                 .requestMatchers("/user/**","/api/user/**","/api/payment/**","/appointment/user/**","/api/ratings/**").hasAnyRole("USER", "ADMIN") // both roles can access

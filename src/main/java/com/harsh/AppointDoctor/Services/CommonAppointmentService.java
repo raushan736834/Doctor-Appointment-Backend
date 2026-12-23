@@ -60,6 +60,7 @@ public class CommonAppointmentService {
         if ("PATIENT".equals(cancelledBy) && !CancellationPolicy.eligible(appointment, clock)) {
             throw new IllegalStateException("Cancellation requires at least 24 hours notice");
         }
+        appointment.setPendingCancellationEvent(null);
         appointment.setCancelledBy(cancelledBy);
         appointment.setReason(dto.getReason());
 
@@ -100,7 +101,7 @@ public class CommonAppointmentService {
         }
         if (authentication.getAuthorities().stream()
                 .anyMatch(role -> "ROLE_ADMIN".equals(role.getAuthority()))) {
-            return "ADMIN";
+            throw new AccessDeniedException("Use the audited administrator endpoint");
         }
         if (authentication.getPrincipal() instanceof UserPrincipal actor) {
             String email = actor.getUsername();
@@ -112,6 +113,14 @@ public class CommonAppointmentService {
             }
         }
         throw new AccessDeniedException("Access denied");
+    }
+
+    void cancelCashByAdmin(AppointmentBooking booking, String reason) {
+        requireUpcoming(booking);
+        booking.setCancelledBy("ADMIN");
+        booking.setReason(reason);
+        performCancellation(booking);
+        publishCancelEvent(booking);
     }
 
     private void performCancellation(AppointmentBooking appointment) {
@@ -163,10 +172,14 @@ public class CommonAppointmentService {
             throw new AccessDeniedException("Unauthorized role");
         }
 
+        move(booking,req.getNewSlotId(),userEmail,principal.isDoctor() ? "DOCTOR" : "PATIENT");
+    }
+
+    void move(AppointmentBooking booking, String target, String userEmail, String actor) {
         requireUpcoming(booking);
         AppointmentSlot oldSlot = booking.getSlot();
 
-        AppointmentSlot newSlot = slotRepo.lockById(req.getNewSlotId())
+        AppointmentSlot newSlot = slotRepo.lockById(target)
                 .orElseThrow(() -> new IllegalArgumentException("New Slot not found"));
 
         if (oldSlot.getSlotId().equals(newSlot.getSlotId())) {
@@ -181,7 +194,9 @@ public class CommonAppointmentService {
         }
 
         //  Redis lock verification
-        boolean locked = lockService.isLockedByUser(
+        boolean locked = "ADMIN".equals(actor)
+                ? lockService.lockSlot(newSlot.getDoctor().getDoctorId(),newSlot.getSlotDate(),newSlot.getSlotTime(),userEmail)
+                : lockService.isLockedByUser(
                 newSlot.getDoctor().getDoctorId(),
                 newSlot.getSlotDate(),
                 newSlot.getSlotTime(),
@@ -201,13 +216,15 @@ public class CommonAppointmentService {
         // Book new slot
         newSlot.setStatus(SlotStatus.BOOKED);
 
+        booking.setPendingCancellationEvent(null);
         booking.setSlot(newSlot);
         booking.setStatus(AppointmentStatus.RESCHEDULED);
 
         appointmentRepo.save(booking);
 
         // Release Redis lock
-        lockService.releaseLock(newSlot, userEmail);
+        if ("ADMIN".equals(actor)) lockService.releaseTemporaryHold(newSlot,userEmail);
+        else lockService.releaseLock(newSlot, userEmail);
 
         // Publish domain event (AFTER COMMIT)
         eventPublisher.publishEvent(
@@ -221,7 +238,7 @@ public class CommonAppointmentService {
                         newSlot.getSlotDate(),
                         oldTime,
                         newSlot.getSlotTime(),
-                        principal.isDoctor() ? "DOCTOR" : "PATIENT"
+                        actor
                 )
         );
     }

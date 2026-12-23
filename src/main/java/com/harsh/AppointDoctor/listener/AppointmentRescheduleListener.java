@@ -30,7 +30,7 @@ public class AppointmentRescheduleListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAppointmentRescheduled(AppointmentRescheduledEvent event) {
 
-        if(event.rescheduledBy().equals("DOCTOR")) {
+        if(!event.rescheduledBy().equals("PATIENT")) {
             notificationService.sendNotification(event.userEmail(),"Appointment Rescheduled",
                     "Appointment with " + event.doctorName() + " has been rescheduled from "
                             + event.oldDate() + " " + event.oldTime() + " to "
@@ -38,7 +38,8 @@ public class AppointmentRescheduleListener {
                     AppointmentStatus.RESCHEDULED,
                     event.appointmentId().toString()
             );
-        } else {
+        }
+        if(!event.rescheduledBy().equals("DOCTOR")) {
 
            notificationService.sendNotification(event.doctorEmail(),"Appointment Rescheduled",
                     "Appointment with " + event.patientName() + " has been rescheduled from "
@@ -63,7 +64,7 @@ public class AppointmentRescheduleListener {
         emailService.sendSimpleEmail(
                 event.doctorEmail(),
                 "Appointment Rescheduled",
-                "Appointment is rescheduled By Patient.\n\n"
+                "Appointment rescheduled by " + event.rescheduledBy() + ".\n\n"
                         + "Patient: " + event.patientName()
                         + "\nOld Date: " + event.oldDate()
                         + "\nNew Date: " + event.newDate()

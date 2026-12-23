@@ -28,9 +28,10 @@ public class SpecializationController {
     public record State(@NotNull Boolean active) {}
 
     @GetMapping
-    public ApiResponse<?> list(@RequestParam(defaultValue="0") int page) {
+    public ApiResponse<?> list(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="") String q) {
         if(page<0 || page>1000000) throw new ResponseStatusException(BAD_REQUEST);
-        var result=repo.findAll(PageRequest.of(page,20,Sort.by("specialist","id")));
+        var pageable=PageRequest.of(page,20,Sort.by("specialist","id"));
+        var result=q.isBlank()?repo.findAll(pageable):repo.search(q.strip(),pageable);
         return ApiResponse.success(java.util.Map.of("content",result.getContent(),"pages",result.getTotalPages()),"Catalog",200);
     }
 

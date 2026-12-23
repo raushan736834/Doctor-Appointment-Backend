@@ -10,4 +10,5 @@ public class LoginRequest {
     private String email;
     @jakarta.validation.constraints.NotBlank
     private String password;
+    @jakarta.validation.constraints.Size(max=6) private String adminCode;
 }

@@ -10,7 +10,14 @@ import java.util.Optional;
 
 public interface DoctorRepo extends JpaRepository<Doctor, String> {
     interface ReviewRow {String getDoctorId(); String getFirstName(); String getLastName(); Long getSubmittedAt();}
-    org.springframework.data.domain.Page<ReviewRow> findByAccountStatusOrderBySubmittedAtAscDoctorIdAsc(com.harsh.AppointDoctor.Enums.AccountStatus status, org.springframework.data.domain.Pageable page);
+    @Query("""
+      select d.doctorId as doctorId,d.firstName as firstName,d.lastName as lastName,d.submittedAt as submittedAt
+      from Doctor d where d.accountStatus=:status and (:q='' or
+      locate(lower(:q),lower(concat(coalesce(d.firstName,''),' ',coalesce(d.lastName,''),' ',d.doctorId)))>0)
+      order by d.submittedAt,d.doctorId
+      """)
+    org.springframework.data.domain.Page<ReviewRow> reviewPage(@Param("status") com.harsh.AppointDoctor.Enums.AccountStatus status,
+        @Param("q") String q, org.springframework.data.domain.Pageable page);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from Doctor d where d.doctorId = :id")
     Optional<Doctor> lockReview(@Param("id") String id);

@@ -29,10 +29,10 @@ public class VerificationController {
 
     @GetMapping("/admin/verifications")
     public ApiResponse<?> list(@RequestParam(defaultValue="PENDING") AccountStatus status,
-                               @RequestParam(defaultValue="0") int page) {
+                               @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="") String q) {
         if (page < 0 || page > 1000000 || (status!=PENDING && status!=COMPLETE && status!=REJECTED))
             throw new ResponseStatusException(BAD_REQUEST);
-        var rows = doctors.findByAccountStatusOrderBySubmittedAtAscDoctorIdAsc(status, PageRequest.of(page,20));
+        var rows = doctors.reviewPage(status,q.strip(), PageRequest.of(page,20));
         return ApiResponse.success(Map.of("content",rows.getContent(),"pages",rows.getTotalPages(),
                 "total",rows.getTotalElements()),"Applications",200);
     }
@@ -49,6 +49,8 @@ public class VerificationController {
     @PutMapping("/admin/verifications/{id}")
     @Transactional
     public ApiResponse<?> decide(@PathVariable String id, @Valid @RequestBody Review review, Principal actor) {
+        if (review.decision() == null || review.reviewId() == null || review.reviewId().isBlank())
+            throw new ResponseStatusException(BAD_REQUEST, "Decision and review ID are required");
         Doctor d = doctors.lockReview(id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
         if (actor.getName().equalsIgnoreCase(d.getEmail())) throw new ResponseStatusException(FORBIDDEN);
         if (d.getAccountStatus()!=PENDING || !review.reviewId().equals(d.getReviewId()))

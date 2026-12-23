@@ -22,6 +22,7 @@ import java.io.IOException;
 @Slf4j
 public class JwtFilter extends OncePerRequestFilter {
 
+    @Autowired private com.harsh.AppointDoctor.Services.AdminAccess adminAccess;
     private final JWTService jwtService;
     private final MyUserDetailsService myUserDetailsService;
 
@@ -103,7 +104,7 @@ public class JwtFilter extends OncePerRequestFilter {
                 UserDetails userDetails = myUserDetailsService.loadUserByUsername(email);
                 if (jwtService.validateAccessToken(token, userDetails)) {
                     UsernamePasswordAuthenticationToken authToken =
-                            new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
+                            new UsernamePasswordAuthenticationToken(userDetails, null, adminAccess.authorities(userDetails));
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authToken);
                 } else {
