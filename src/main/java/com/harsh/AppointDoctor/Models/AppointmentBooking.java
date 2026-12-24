@@ -14,6 +14,12 @@ import java.util.UUID;
 @AllArgsConstructor
 @Table(name = "appointment_booking")
 public class AppointmentBooking {
+    @com.fasterxml.jackson.annotation.JsonIgnore private Integer queueToken;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Enumerated(EnumType.STRING)
+    @Column(nullable=false,length=32,columnDefinition="varchar(32)")
+    private com.harsh.AppointDoctor.Enums.ConsultationStatus consultationStatus =
+        com.harsh.AppointDoctor.Enums.ConsultationStatus.SCHEDULED;
 
     @Id
     @Column(columnDefinition = "uuid")

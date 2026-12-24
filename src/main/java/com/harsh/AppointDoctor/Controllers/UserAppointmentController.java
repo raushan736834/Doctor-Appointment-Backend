@@ -17,6 +17,14 @@ public class UserAppointmentController {
 
     private final UserAppointmentService appointmentService;
 
+    private final com.harsh.AppointDoctor.Services.DoctorWorkspace desk;
+
+    @GetMapping("/queue")
+    public ResponseEntity<?> queue(Authentication patient){
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(ApiResponse.success(desk.mine(patient.getName()),"Your queue",200));
+    }
+
     @GetMapping("/checkout-status")
     public ResponseEntity<?> checkoutStatus(@RequestParam String slotId, @RequestParam long started,
                                              Authentication patient) {

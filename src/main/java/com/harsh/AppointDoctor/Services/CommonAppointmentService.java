@@ -218,6 +218,8 @@ public class CommonAppointmentService {
 
         booking.setPendingCancellationEvent(null);
         booking.setCheckedInAt(null);
+        booking.setQueueToken(null);
+        booking.setConsultationStatus(com.harsh.AppointDoctor.Enums.ConsultationStatus.SCHEDULED);
         booking.setSlot(newSlot);
         booking.setStatus(AppointmentStatus.RESCHEDULED);
 

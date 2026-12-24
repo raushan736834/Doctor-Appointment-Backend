@@ -33,6 +33,13 @@ public class DoctorWorkspaceController {
         return ApiResponse.success(desk.reviews(actor,page),"Reviews",200);
     }
 
+    @PostMapping("/queue/control/{control}")
+    public ApiResponse<?> control(Authentication actor,@PathVariable DoctorWorkspace.Control control,
+            @RequestBody DoctorWorkspace.Command command){
+        desk.control(actor,control,command);
+        return ApiResponse.success(control,"Queue updated",200);
+    }
+
     @PostMapping("/{id}/{action}")
     public ApiResponse<?> progress(Authentication actor,@PathVariable UUID id,
             @PathVariable DoctorWorkspace.Action action,@RequestBody DoctorWorkspace.Transition expected) {

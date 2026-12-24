@@ -5,6 +5,14 @@ import com.harsh.AppointDoctor.Repo.AppointmentBookingRepo;
 import com.harsh.AppointDoctor.Repo.DoctorOnboardingRepo.DoctorRepo;
 import jakarta.persistence.EntityManager;
 import java.time.*;
+import com.harsh.AppointDoctor.Models.AppointmentBooking;
+import static com.harsh.AppointDoctor.Enums.ConsultationStatus.SCHEDULED;
+import static com.harsh.AppointDoctor.Enums.ConsultationStatus.CHECKED_IN;
+import static com.harsh.AppointDoctor.Enums.ConsultationStatus.WAITING;
+import static com.harsh.AppointDoctor.Enums.ConsultationStatus.CALLED;
+import static com.harsh.AppointDoctor.Enums.ConsultationStatus.SKIPPED;
+import static com.harsh.AppointDoctor.Enums.ConsultationStatus.NO_SHOW;
+import static com.harsh.AppointDoctor.Enums.ConsultationStatus.IN_CONSULTATION;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
@@ -20,30 +28,32 @@ import static com.harsh.AppointDoctor.Enums.AppointmentStatus.*;
 public class DoctorWorkspace {
     private final EntityManager db;
     private final Clock clock;
+    private final NotificationService notifications;
     private final DoctorAppointmentService appointments;
     private final AppointmentBookingRepo bookings;
     private final DoctorRepo doctors;
 
     public record Visit(UUID id,String name,LocalDate date,LocalTime time,String slotId,AppointmentStatus status,
-                        String method,Long arrival,Long started,Long completed,boolean pending) {}
+                        String method,Long arrival,Long started,Long completed,boolean pending,ConsultationStatus phase,Integer token) {}
+
     public record Day(LocalDate date,long total,long completed,long cancelled,long arrivals) {}
     public record CollectionsSummary(long captured,long refunded,long unresolved) {}
     public record Board(LocalDate today,LocalTime now,String zone,LocalDate date,List<Visit> visits,
-                        List<LocalTime> available,List<Day> days,CollectionsSummary money,LocalDate activeDay) {}
+                        List<LocalTime> available,List<Day> days,CollectionsSummary money,LocalDate activeDay,boolean paused) {}
     public record Page<T>(List<T> rows,boolean more) {}
     public record Review(int stars,String comment,LocalDateTime date) {}
-    public enum Action { CHECK_IN, START, COMPLETE }
+    public enum Action { CHECK_IN, ENQUEUE, START, COMPLETE, SKIP, RETURN, NO_SHOW_VISIT }
     public record Transition(String slotId) {}
 
     private static final String VISITS="""
         select a.appointmentId,a.fullName,s.slotDate,s.slotTime,s.slotId,a.status,a.selectedPayment,
-               a.checkedInAt,a.consultationStartedAt,a.completedAt,a.pendingCancellationEvent
+               a.checkedInAt,a.consultationStartedAt,a.completedAt,a.pendingCancellationEvent,a.consultationStatus,a.queueToken
         from AppointmentBooking a join a.slot s
         where s.doctor.doctorId=:doctor and a.status <> 'PAYMENT_PENDING'
         """;
     private Visit visit(Object[] r) {
         return new Visit((UUID)r[0],(String)r[1],(LocalDate)r[2],(LocalTime)r[3],(String)r[4],
-                (AppointmentStatus)r[5],(String)r[6],(Long)r[7],(Long)r[8],(Long)r[9],r[10]!=null);
+                (AppointmentStatus)r[5],(String)r[6],(Long)r[7],(Long)r[8],(Long)r[9],r[10]!=null,(ConsultationStatus)r[11],(Integer)r[12]);
     }
 
     public Board overview(Authentication actor,LocalDate requested,int days) {
@@ -90,7 +100,9 @@ public class DoctorWorkspace {
             and a.consultationStartedAt is not null and a.status in ('BOOKED','RESCHEDULED')
             """,LocalDate.class).setParameter("doctor",doctor).setMaxResults(1).getResultList();
         return new Board(today,current.toLocalTime(),clock.getZone().getId(),day,visits,available,List.copyOf(series.values()),
-                new CollectionsSummary((long)amounts[0],(long)amounts[1],(long)amounts[2]),activeDay.isEmpty()?null:activeDay.getFirst());
+                new CollectionsSummary((long)amounts[0],(long)amounts[1],(long)amounts[2]),activeDay.isEmpty()?null:activeDay.getFirst(),
+                db.createQuery("select count(d) from Doctor d where d.doctorId=:id and d.pausedOn=:day",Long.class)
+                  .setParameter("id",doctor).setParameter("day",day).getSingleResult()>0);
     }
 
     private int offset(int page){
@@ -118,34 +130,125 @@ public class DoctorWorkspace {
     private void require(boolean condition){
         if(!condition)throw new ResponseStatusException(CONFLICT,"Refresh the schedule");
     }
+    private com.harsh.AppointDoctor.Models.DoctorOnboarding.Doctor lock(String doctor){
+        var owner=doctors.lockReview(doctor).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
+        // Authentication may already have loaded the doctor before the lock was acquired.
+        db.refresh(owner,jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        return owner;
+    }
+
+    private void notifyVisit(AppointmentBooking b,String message){
+        notifications.sendNotification(b.getEmail(),"Clinic queue",message,b.getStatus(),b.getAppointmentId().toString());
+    }
+
+    public enum Control { PAUSE, RESUME, CALL_NEXT, DELAY }
+    public record Command(LocalDate day,Integer minutes) {}
+
+    @Transactional
+    public void control(Authentication actor, Control control, Command cmd){
+        String id=appointments.extractDoctorId(actor);
+        var doctor=lock(id);
+        var today=LocalDate.now(clock);
+        require(today.equals(cmd.day()));
+        boolean paused=today.equals(doctor.getPausedOn());
+        if(control==Control.PAUSE || control==Control.RESUME){
+            require(paused==(control==Control.RESUME));
+            doctor.setPausedOn(paused?null:today);
+            return;
+        }
+        var waiting=db.createQuery("""
+            select a from AppointmentBooking a join a.slot s where s.doctor.doctorId=:id
+            and s.slotDate=:day and s.status='BOOKED' and a.status in ('BOOKED','RESCHEDULED')
+            and a.pendingCancellationEvent is null and a.consultationStatus in ('WAITING','CHECKED_IN')
+            order by a.checkedInAt,s.slotTime,a.appointmentId
+            """,AppointmentBooking.class).setParameter("id",id).setParameter("day",today)
+            .setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE).getResultList();
+        require(!waiting.isEmpty());
+        if(control==Control.DELAY){
+            require(cmd.minutes()!=null && cmd.minutes()>0 && cmd.minutes()<=180);
+            for(var b:waiting)notifyVisit(b,"The clinic is running about "+cmd.minutes()+" minutes late.");
+            return;
+        }
+        require(!paused);
+        free(id,today);
+        var time=LocalTime.now(clock);
+        var next=waiting.stream().filter(b->!b.getSlot().getSlotTime().isAfter(time))
+                .findFirst().orElseThrow(()->new ResponseStatusException(CONFLICT));
+        next.setConsultationStatus(CALLED);
+        notifyVisit(next,"It is your turn. Please proceed to the consultation room.");
+    }
+
+    private void free(String id,LocalDate day){
+        require(db.createQuery("""
+            select a.appointmentId from AppointmentBooking a where a.slot.doctor.doctorId=:id
+            and a.status in ('BOOKED','RESCHEDULED') and (a.consultationStartedAt is not null
+            or (a.consultationStatus='CALLED' and a.slot.slotDate=:day))
+            """,UUID.class).setParameter("id",id).setParameter("day",day).setMaxResults(1)
+            .setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE).getResultList().isEmpty());
+    }
+
     @Transactional
     public void progress(Authentication actor,UUID id,Action action,Transition expected){
         String doctor=appointments.extractDoctorId(actor);
-        // Serialize starts for this doctor across browser tabs and application instances.
-        if(action==Action.START)doctors.lockReview(doctor).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
+        var owner=lock(doctor);
         var b=bookings.lockById(id).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
         var s=b.getSlot();
         if(!doctor.equals(s.getDoctor().getDoctorId()))throw new ResponseStatusException(NOT_FOUND);
         require(s.getSlotId().equals(expected.slotId()) && (b.getStatus()==BOOKED || b.getStatus()==RESCHEDULED)
                 && s.getStatus()==SlotStatus.BOOKED && b.getPendingCancellationEvent()==null);
         var now=LocalDateTime.now(clock);
+        var today=now.toLocalDate();
+        var phase=b.getConsultationStatus();
         if(action==Action.COMPLETE){
-            require(b.getConsultationStartedAt()!=null);
+            require(phase==IN_CONSULTATION && b.getConsultationStartedAt()!=null);
             appointments.markAppointmentAsComplete(id,actor);
             return;
         }
-        require(s.getSlotDate().equals(now.toLocalDate()) && b.getConsultationStartedAt()==null);
-        if(action==Action.CHECK_IN){
-            require(b.getCheckedInAt()==null);
-            b.setCheckedInAt(clock.millis());
-            return;
+        require(s.getSlotDate().equals(today) && b.getConsultationStartedAt()==null);
+        boolean due=!s.getSlotTime().isAfter(now.toLocalTime());
+        switch(action){
+            case CHECK_IN -> {
+                require(phase==SCHEDULED);
+                if(!today.equals(owner.getTokenDay())){
+                    owner.setTokenDay(today);
+                    owner.setLastToken(0);
+                }
+                owner.setLastToken(owner.getLastToken()+1);
+                b.setQueueToken(owner.getLastToken());
+                b.setCheckedInAt(clock.millis());
+                b.setConsultationStatus(CHECKED_IN);
+                notifyVisit(b,"Checked in. Your token is "+b.getQueueToken()+".");
+            }
+            case ENQUEUE -> { require(phase==CHECKED_IN); b.setConsultationStatus(WAITING); }
+            case SKIP -> { require(phase==CALLED || phase==WAITING || phase==CHECKED_IN); b.setConsultationStatus(SKIPPED); }
+            case RETURN -> { require(phase==SKIPPED); b.setConsultationStatus(WAITING); }
+            case NO_SHOW_VISIT -> {
+                require(due && (phase==SCHEDULED || phase==SKIPPED || phase==CALLED));
+                b.setConsultationStatus(NO_SHOW);
+                notifyVisit(b,"Marked as a no-show. Contact the clinic if this is incorrect.");
+            }
+            case START -> {
+                require(due && !today.equals(owner.getPausedOn()) && b.getCheckedInAt()!=null);
+                if(phase!=CALLED){
+                    require(phase==WAITING || phase==CHECKED_IN);
+                    free(doctor,today);
+                }
+                b.setConsultationStatus(IN_CONSULTATION);
+                b.setConsultationStartedAt(clock.millis());
+            }
+            default -> throw new ResponseStatusException(CONFLICT);
         }
-        require(b.getCheckedInAt()!=null && !s.getSlotTime().isAfter(now.toLocalTime()));
-        require(db.createQuery("""
-            select a.appointmentId from AppointmentBooking a where a.slot.doctor.doctorId=:doctor
-            and a.consultationStartedAt is not null and a.status in ('BOOKED','RESCHEDULED')
-            """,UUID.class).setParameter("doctor",doctor).setMaxResults(1)
-            .setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE).getResultList().isEmpty());
-        b.setConsultationStartedAt(clock.millis());
+    }
+
+    public record Ticket(UUID id,LocalTime time,Integer token,ConsultationStatus phase,boolean paused) {}
+    public List<Ticket> mine(String email){
+        var today=LocalDate.now(clock);
+        return db.createQuery("""
+            select b.appointmentId,s.slotTime,b.queueToken,b.consultationStatus,d.pausedOn
+            from AppointmentBooking b join b.slot s join s.doctor d
+            where b.email=:email and s.slotDate=:today and b.status in ('BOOKED','RESCHEDULED','COMPLETED')
+            and b.pendingCancellationEvent is null order by s.slotTime
+            """,Object[].class).setParameter("email",email).setParameter("today",today).getResultList()
+            .stream().map(r->new Ticket((UUID)r[0],(LocalTime)r[1],(Integer)r[2],(ConsultationStatus)r[3],today.equals(r[4]))).toList();
     }
 }

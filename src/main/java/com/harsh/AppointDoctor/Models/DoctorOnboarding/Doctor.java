@@ -14,6 +14,10 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 public class Doctor {
+    @com.fasterxml.jackson.annotation.JsonIgnore private java.time.LocalDate pausedOn;
+    @com.fasterxml.jackson.annotation.JsonIgnore private java.time.LocalDate tokenDay;
+    @com.fasterxml.jackson.annotation.JsonIgnore private int lastToken;
+
     @Id
     private String doctorId;
     @Lob

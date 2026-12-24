@@ -26,6 +26,7 @@ import java.util.UUID;
 public class DoctorAppointmentService {
 
     private final AppointmentBookingRepo appointmentRepo;
+    private final NotificationService notifications;
     private final DoctorRepo doctorRepo;
     private final java.time.Clock clock;
 
@@ -92,10 +93,15 @@ public class DoctorAppointmentService {
         var now=clock.instant();
         if (slot.getSlotDate().atTime(slot.getSlotTime()).atZone(clock.getZone()).toInstant().isAfter(now))
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Visit has not started");
+        if (appointment.getPendingCancellationEvent()!=null || appointment.getConsultationStatus()!=com.harsh.AppointDoctor.Enums.ConsultationStatus.IN_CONSULTATION)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Start consultation first");
+        appointment.setConsultationStatus(com.harsh.AppointDoctor.Enums.ConsultationStatus.COMPLETED);
         appointment.setPendingCancellationEvent(null);
         appointment.setCompletedAt(now.toEpochMilli());
         appointment.setCompletedBy(doctorEmail);
         appointment.setStatus(AppointmentStatus.COMPLETED);
         appointmentRepo.save(appointment);
+        notifications.sendNotification(appointment.getEmail(),"Clinic queue","Your consultation is complete.",
+                AppointmentStatus.COMPLETED,appointmentId.toString());
     }
 }
