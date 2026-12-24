@@ -44,13 +44,13 @@ public class DoctorWorkspace {
     public enum Action { CHECK_IN, ENQUEUE, START, COMPLETE, SKIP, RETURN, NO_SHOW_VISIT }
     public record Transition(String slotId) {}
 
-    private static final String VISITS="""
+    static final String VISITS="""
         select a.appointmentId,a.fullName,s.slotDate,s.slotTime,s.slotId,a.status,a.selectedPayment,
                a.checkedInAt,a.consultationStartedAt,a.completedAt,a.pendingCancellationEvent,a.consultationStatus,a.queueToken
         from AppointmentBooking a join a.slot s
         where s.doctor.doctorId=:doctor and a.status <> 'PAYMENT_PENDING'
         """;
-    private Visit visit(Object[] r) {
+    static Visit visit(Object[] r) {
         return new Visit((UUID)r[0],(String)r[1],(LocalDate)r[2],(LocalTime)r[3],(String)r[4],
                 (AppointmentStatus)r[5],(String)r[6],(Long)r[7],(Long)r[8],(Long)r[9],r[10]!=null,(ConsultationStatus)r[11],(Integer)r[12]);
     }
@@ -63,7 +63,7 @@ public class DoctorWorkspace {
         var day=requested==null?today:requested;
         if(day.isBefore(today.minusYears(5))||day.isAfter(today.plusYears(2)))throw new ResponseStatusException(BAD_REQUEST);
         var visits=db.createQuery(VISITS+" and s.slotDate=:date order by s.slotTime,a.appointmentId",Object[].class)
-                .setParameter("doctor",doctor).setParameter("date",day).getResultList().stream().map(this::visit).toList();
+                .setParameter("doctor",doctor).setParameter("date",day).getResultList().stream().map(DoctorWorkspace::visit).toList();
         var available=db.createQuery("""
             select s.slotTime from AppointmentSlot s where s.doctor.doctorId=:doctor
             and s.slotDate=:day and s.status='AVAILABLE' and s.closedBySchedule=false and s.atCapacity=false and
@@ -115,7 +115,7 @@ public class DoctorWorkspace {
                 order by s.slotDate desc,s.slotTime desc,a.appointmentId
                 """,Object[].class).setParameter("doctor",appointments.extractDoctorId(actor))
                 .setParameter("term",text.strip()).setFirstResult(offset(page)).setMaxResults(21).getResultList();
-        return new Page<>(rows.stream().limit(20).map(this::visit).toList(),rows.size()>20);
+        return new Page<>(rows.stream().limit(20).map(DoctorWorkspace::visit).toList(),rows.size()>20);
     }
     public Page<Review> reviews(Authentication actor,int page){
         var rows=db.createQuery("""

@@ -191,6 +191,14 @@ public class CommonAppointmentService {
     }
 
     void move(AppointmentBooking booking, String target, String userEmail, String actor) {
+        move(booking,target,userEmail,actor,"ADMIN".equals(actor));
+    }
+
+    void calendarMove(AppointmentBooking booking,String target){
+        move(booking,target,"calendar:"+java.util.UUID.randomUUID(),"DOCTOR",true);
+    }
+
+    private void move(AppointmentBooking booking,String target,String userEmail,String actor,boolean temporary){
         requireUpcoming(booking);
         AppointmentSlot oldSlot = booking.getSlot();
 
@@ -210,7 +218,7 @@ public class CommonAppointmentService {
         }
 
         //  Redis lock verification
-        boolean locked = "ADMIN".equals(actor)
+        boolean locked = temporary
                 ? lockService.lockSlot(newSlot.getDoctor().getDoctorId(),newSlot.getSlotDate(),newSlot.getSlotTime(),userEmail)
                 : lockService.isLockedByUser(
                 newSlot.getDoctor().getDoctorId(),
@@ -223,6 +231,7 @@ public class CommonAppointmentService {
             throw new IllegalStateException("Slot lock expired or owned by another user");
         }
 
+        if(temporary)lockService.releaseTemporaryHold(newSlot,userEmail);
         LocalDate oldDate = oldSlot.getSlotDate();
         LocalTime oldTime = oldSlot.getSlotTime();
 
@@ -245,8 +254,7 @@ public class CommonAppointmentService {
         appointmentRepo.save(booking);
 
         // Release Redis lock
-        if ("ADMIN".equals(actor)) lockService.releaseTemporaryHold(newSlot,userEmail);
-        else lockService.releaseLock(newSlot, userEmail);
+        if (!temporary) lockService.releaseLock(newSlot, userEmail);
 
         // Publish domain event (AFTER COMMIT)
         eventPublisher.publishEvent(
