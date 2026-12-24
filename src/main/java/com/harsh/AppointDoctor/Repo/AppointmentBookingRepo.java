@@ -40,7 +40,7 @@ public interface AppointmentBookingRepo
         s.slotDate,
         s.slotTime,
         p.consultationFees,
-        p.yearOfExp,
+        p.yearOfExp, p.practiceStartDate,
         c.clinicAddress,
         c.clinicName,
         b.status,

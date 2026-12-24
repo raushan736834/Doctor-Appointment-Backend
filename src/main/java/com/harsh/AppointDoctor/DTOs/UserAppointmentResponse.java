@@ -20,6 +20,8 @@ public class UserAppointmentResponse {
     private LocalTime appointmentTime;
     private Integer consultationFees;
     private String yearOfExp;
+    @com.fasterxml.jackson.annotation.JsonIgnore private java.time.LocalDate practiceStartDate;
+    public String getYearOfExp() { return com.harsh.AppointDoctor.PracticeExperience.years(practiceStartDate, yearOfExp); }
     private String clinicAddress;
     private String clinicName;
     private AppointmentStatus status;

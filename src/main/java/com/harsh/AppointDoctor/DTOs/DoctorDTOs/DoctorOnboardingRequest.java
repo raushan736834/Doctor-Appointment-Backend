@@ -29,7 +29,7 @@ public class DoctorOnboardingRequest {
     @Data
     public static class ProfessionalDTO {
         private String medicalLicenseNumber;
-        private String yearOfExp;
+        private java.time.LocalDate practiceStartDate;
         private String specialization;
         private int consultationFees;
         private String currentHospital;

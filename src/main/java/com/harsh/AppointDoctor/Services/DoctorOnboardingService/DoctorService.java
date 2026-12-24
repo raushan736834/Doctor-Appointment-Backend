@@ -53,6 +53,7 @@ public class DoctorService {
 
     @Transactional
     public void addProfessionalDetails(DoctorProfessional professional, String email) {
+        com.harsh.AppointDoctor.PracticeExperience.requireStart(professional.getPracticeStartDate()); professional.setYearOfExp(null);
         Doctor existingDoctor = editable(email);
         if (existingDoctor == null) {
             throw new RuntimeException("Doctor not found");
@@ -354,7 +355,7 @@ public class DoctorService {
     }
 
     public void saveAllDoctors(List<Doctor> doctors) {
-        for (Doctor d:doctors) if(d.getProfessional()!=null) d.getProfessional().setCatalogEntry(catalog.requireActive(d.getProfessional().getSpecialization()));
+        for (Doctor d:doctors) if(d.getProfessional()!=null) { com.harsh.AppointDoctor.PracticeExperience.requireStart(d.getProfessional().getPracticeStartDate()); d.getProfessional().setYearOfExp(null); d.getProfessional().setCatalogEntry(catalog.requireActive(d.getProfessional().getSpecialization())); }
         doctorRepo.saveAll(doctors);
     }
 
@@ -396,7 +397,7 @@ public class DoctorService {
         // ---------- PROFESSIONAL ----------
         DoctorProfessional professional = new DoctorProfessional();
         professional.setMedicalLicenseNumber(request.getProfessional().getMedicalLicenseNumber());
-        professional.setYearOfExp(String.valueOf(request.getProfessional().getYearOfExp()));
+        professional.setPracticeStartDate(com.harsh.AppointDoctor.PracticeExperience.requireStart(request.getProfessional().getPracticeStartDate()));
         professional.setCatalogEntry(catalog.requireActive(request.getProfessional().getSpecialization()));
         professional.setConsultationFees(request.getProfessional().getConsultationFees());
         professional.setCurrentHospital(request.getProfessional().getCurrentHospital());
@@ -455,4 +456,5 @@ public class DoctorService {
         // ---------- SAVE EVERYTHING ----------
         return doctorRepo.save(doctor);
     }
+
 }

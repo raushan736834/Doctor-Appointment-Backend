@@ -14,6 +14,8 @@ public class DoctorProfessional {
     @Column(unique = true)
     private String medicalLicenseNumber;
     private String yearOfExp;
+    private java.time.LocalDate practiceStartDate;
+    public String getYearOfExp() { return com.harsh.AppointDoctor.PracticeExperience.years(practiceStartDate, yearOfExp); }
     @Transient
     private String specialization;
 

@@ -19,7 +19,7 @@ public final class ProfileEdits {
             @Size(max=6990600) String profileImage) {}
 
     public record Professional(
-            @NotBlank @Size(max=32) String yearOfExp, @NotBlank @Size(max=255) String specialization,
+            @jakarta.validation.constraints.NotNull java.time.LocalDate practiceStartDate, @NotBlank @Size(max=255) String specialization,
             @Size(max=255) String subSpeciality, @NotNull @Positive Integer consultationFees,
             @NotBlank @Size(max=255) String currentHospital, @NotBlank @Size(max=255) String medicalCouncil,
             @Size(max=255) String languageKnown) {}

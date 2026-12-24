@@ -80,10 +80,10 @@ public class DoctorSettingsService {
     private final jakarta.persistence.EntityManager db;
     private final com.fasterxml.jackson.databind.ObjectMapper mapper;
 
-    record Credentials(Integer specialistId,String specialization,String subSpeciality,String medicalCouncil,String yearOfExp) {}
+    record Credentials(Integer specialistId,String specialization,String subSpeciality,String medicalCouncil,String yearOfExp,java.time.LocalDate practiceStartDate) {}
     private Credentials current(DoctorProfessional p){
         return new Credentials(p.getCatalogEntry()==null?null:p.getCatalogEntry().getId(),p.getSpecialization(),
-                p.getSubSpeciality(),p.getMedicalCouncil(),p.getYearOfExp());
+                p.getSubSpeciality(),p.getMedicalCouncil(),p.getPracticeStartDate()==null?p.getYearOfExp():null,p.getPracticeStartDate());
     }
     private Education currentEducation(Doctor d){
         return new Education(d.getDoctorEducation().stream().map(e->new Degree(e.getSchoolName(),e.getDegreeName(),e.getCompletionYear()))
@@ -122,7 +122,7 @@ public class DoctorSettingsService {
         p.setCurrentHospital(body.currentHospital());
         p.setLanguageKnown(body.languageKnown());
         return stage(email,"Professional",current(p),new Credentials(entry.getId(),entry.getSpecialist(),
-                body.subSpeciality(),body.medicalCouncil(),body.yearOfExp()));
+                body.subSpeciality(),body.medicalCouncil(),null,com.harsh.AppointDoctor.PracticeExperience.requireStart(body.practiceStartDate())));
     }
     public boolean education(String email,Education body){
         var doctor=profile(email);
@@ -157,11 +157,12 @@ public class DoctorSettingsService {
             try{
                 if("Professional".equals(row.getSection())){
                     var p=doctor.getProfessional();
-                    if(p==null || !row.getPreviousJson().equals(encode(current(p))))throw new ResponseStatusException(CONFLICT);
+                    if(p==null || !mapper.readValue(row.getPreviousJson(),Credentials.class).equals(current(p)))throw new ResponseStatusException(CONFLICT);
                     var next=mapper.readValue(row.getProposedJson(),Credentials.class);
                     var spec=catalog.requireActive(next.specialization());
                     if(!spec.getId().equals(next.specialistId()))throw new ResponseStatusException(CONFLICT);
                     p.setCatalogEntry(spec);
+                    p.setPracticeStartDate(next.practiceStartDate()==null?null:com.harsh.AppointDoctor.PracticeExperience.requireStart(next.practiceStartDate()));
                     p.setYearOfExp(next.yearOfExp());
                     p.setMedicalCouncil(next.medicalCouncil());
                     p.setSubSpeciality(next.subSpeciality());
