@@ -35,7 +35,6 @@ public class DoctorWorkspace {
 
     public record Visit(UUID id,String name,LocalDate date,LocalTime time,String slotId,AppointmentStatus status,
                         String method,Long arrival,Long started,Long completed,boolean pending,ConsultationStatus phase,Integer token) {}
-
     public record Day(LocalDate date,long total,long completed,long cancelled,long arrivals) {}
     public record CollectionsSummary(long captured,long refunded,long unresolved) {}
     public record Board(LocalDate today,LocalTime now,String zone,LocalDate date,List<Visit> visits,
@@ -67,7 +66,7 @@ public class DoctorWorkspace {
                 .setParameter("doctor",doctor).setParameter("date",day).getResultList().stream().map(this::visit).toList();
         var available=db.createQuery("""
             select s.slotTime from AppointmentSlot s where s.doctor.doctorId=:doctor
-            and s.slotDate=:day and s.status='AVAILABLE' and
+            and s.slotDate=:day and s.status='AVAILABLE' and s.closedBySchedule=false and s.atCapacity=false and
             (s.slotDate>:today or (s.slotDate=:today and s.slotTime>:time)) order by s.slotTime
             """,LocalTime.class).setParameter("doctor",doctor).setParameter("day",day)
             .setParameter("today",today).setParameter("time",current.toLocalTime()).getResultList();

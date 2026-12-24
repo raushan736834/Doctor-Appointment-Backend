@@ -29,6 +29,11 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AppointmentSlot {
+    @com.fasterxml.jackson.annotation.JsonIgnore private boolean closedBySchedule;
+    @com.fasterxml.jackson.annotation.JsonIgnore private boolean atCapacity;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Integer visitMinutes;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Integer dayLimit;
+    @com.fasterxml.jackson.annotation.JsonIgnore public boolean isUnavailable(){return closedBySchedule || atCapacity;}
 
     @Id
     private String slotId;

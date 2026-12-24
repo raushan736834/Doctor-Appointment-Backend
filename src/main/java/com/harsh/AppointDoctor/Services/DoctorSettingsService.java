@@ -21,6 +21,7 @@ import static org.springframework.http.HttpStatus.*;
 @RequiredArgsConstructor
 public class DoctorSettingsService {
     private final DoctorRepo doctors;
+    private final ClinicSchedule schedule;
     private final com.harsh.AppointDoctor.Repo.SpecialistRepo catalog;
     private final UserRepo users;
 
@@ -204,7 +205,8 @@ public class DoctorSettingsService {
     }
 
     public void clinic(String email, Clinic body) {
-        var c = profile(email).getClinicInfos();
+        var owner = profile(email);
+        var c = owner.getClinicInfos();
         if (c == null) throw new ResponseStatusException(CONFLICT);
         if (body.establishedYear() > Year.now().getValue()) throw new ResponseStatusException(BAD_REQUEST);
         var hours = new ArrayList<OperationHours>();
@@ -231,5 +233,6 @@ public class DoctorSettingsService {
         c.setConsultationDuration(Integer.toString(body.consultationDuration()));
         c.getOperatingHours().clear();
         c.getOperatingHours().addAll(hours);
+        schedule.rebuild(owner,14,true);
     }
 }

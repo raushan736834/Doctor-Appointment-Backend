@@ -26,6 +26,7 @@ public class UserAppointmentService {
     private final AppointmentBookingRepo appointmentRepo;
     private final ApplicationEventPublisher eventPublisher;
     private final AppointmentSlotRepo slotRepo;
+    private final ClinicSchedule schedule;
     private final SlotLockService lockService;
     private final com.harsh.AppointDoctor.Repo.PaymentRepository payments;
 
@@ -61,7 +62,7 @@ public class UserAppointmentService {
         }
         if (failed) return new CheckoutStatus(slotId, Stage.BOOKING_FAILED, 0);
         var slot = slotRepo.findById(slotId).orElse(null);
-        if (deadline > now && slot != null && slot.getStatus() == SlotStatus.AVAILABLE
+        if (deadline > now && slot != null && !slot.isUnavailable() && slot.getStatus() == SlotStatus.AVAILABLE
                 && slot.getDoctor().getAccountStatus() == com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE) {
             long untilVisit = slot.getSlotDate().atTime(slot.getSlotTime()).atZone(clock.getZone())
                     .toInstant().toEpochMilli() - now;
@@ -100,6 +101,7 @@ public class UserAppointmentService {
         AppointmentSlot slot = slotRepo.lockById(slotId)
                 .orElseThrow(() -> new IllegalArgumentException("Slot not found"));
 
+        schedule.refresh(slot);
         String key = null;
         if (idempotencyKey != null) {
             if (idempotencyKey.isBlank() || idempotencyKey.length() > 128) throw new IllegalArgumentException();
@@ -121,7 +123,7 @@ public class UserAppointmentService {
                 return saved;
             }
         }
-        if (slot.getDoctor().getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE || slot.getStatus() != SlotStatus.AVAILABLE ||
+        if (slot.getDoctor().getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE || slot.isUnavailable() || slot.getStatus() != SlotStatus.AVAILABLE ||
                 !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))) {
             throw new IllegalStateException("Slot unavailable");
         }
@@ -159,6 +161,7 @@ public class UserAppointmentService {
         }
 
         slot.setStatus(SlotStatus.BOOKED);
+        schedule.capacity(slot);
 
         booking.setSlot(slot);
         booking.setStatus(AppointmentStatus.BOOKED);

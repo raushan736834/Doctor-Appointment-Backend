@@ -31,9 +31,19 @@ public class CommonAppointmentService {
     private final ApplicationEventPublisher eventPublisher;
 
     private final AppointmentSlotRepo slotRepo;
+    private final ClinicSchedule schedule;
     private final SlotLockService lockService;
 
     private final java.time.Clock clock;
+
+    private void checkAffected(AppointmentBooking visit,String expected){
+        if(expected==null)return;
+        var current=slotRepo.lockById(visit.getSlot().getSlotId()).orElseThrow();
+        schedule.refresh(current);
+        if(!expected.equals(current.getSlotId()) || !current.isClosedBySchedule() || visit.getPendingCancellationEvent()!=null)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "Schedule changed. Refresh affected appointments.");
+    }
 
     private void requireUpcoming(AppointmentBooking booking) {
         var slot = booking.getSlot();
@@ -56,6 +66,7 @@ public class CommonAppointmentService {
             return appointment.getStatus();
         }
 
+        checkAffected(appointment,dto.getAffectedSlotId());
         requireUpcoming(appointment);
         if ("PATIENT".equals(cancelledBy) && !CancellationPolicy.eligible(appointment, clock)) {
             throw new IllegalStateException("Cancellation requires at least 24 hours notice");
@@ -125,7 +136,10 @@ public class CommonAppointmentService {
 
     private void performCancellation(AppointmentBooking appointment) {
         appointment.setStatus(AppointmentStatus.CANCELLED);
-        slotRepo.lockById(appointment.getSlot().getSlotId()).orElseThrow().setStatus(SlotStatus.AVAILABLE);
+        var released=slotRepo.lockById(appointment.getSlot().getSlotId()).orElseThrow();
+        schedule.refresh(released);
+        released.setStatus(SlotStatus.AVAILABLE);
+        schedule.capacity(released);
         appointmentRepo.save(appointment);
     }
 
@@ -172,6 +186,7 @@ public class CommonAppointmentService {
             throw new AccessDeniedException("Unauthorized role");
         }
 
+        checkAffected(booking,req.getAffectedSlotId());
         move(booking,req.getNewSlotId(),userEmail,principal.isDoctor() ? "DOCTOR" : "PATIENT");
     }
 
@@ -186,10 +201,11 @@ public class CommonAppointmentService {
             return;
         }
 
+        schedule.refresh(newSlot);
         // Prevent double booking
         if (!oldSlot.getDoctor().getDoctorId().equals(newSlot.getDoctor().getDoctorId())
                 || !newSlot.getSlotDate().atTime(newSlot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))
-                || newSlot.getStatus() != SlotStatus.AVAILABLE) {
+                || newSlot.isUnavailable() || newSlot.getStatus() != SlotStatus.AVAILABLE) {
             throw new IllegalStateException("Selected slot already booked");
         }
 
@@ -211,10 +227,13 @@ public class CommonAppointmentService {
         LocalTime oldTime = oldSlot.getSlotTime();
 
         // Release old slot
+        schedule.refresh(oldSlot);
         oldSlot.setStatus(SlotStatus.AVAILABLE);
 
         // Book new slot
         newSlot.setStatus(SlotStatus.BOOKED);
+        schedule.capacity(oldSlot);
+        if(!oldDate.equals(newSlot.getSlotDate()))schedule.capacity(newSlot);
 
         booking.setPendingCancellationEvent(null);
         booking.setCheckedInAt(null);

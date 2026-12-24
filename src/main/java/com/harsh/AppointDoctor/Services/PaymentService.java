@@ -33,7 +33,7 @@ public class PaymentService {
     private Quote quote(String id, String owner) {
         var slot = slots.findById(id).orElseThrow(IllegalArgumentException::new);
         var doctor = slot.getDoctor();
-        if (doctor.getAccountStatus()!=AccountStatus.COMPLETE || slot.getStatus()!=SlotStatus.AVAILABLE
+        if (doctor.getAccountStatus()!=AccountStatus.COMPLETE || slot.isUnavailable() || slot.getStatus()!=SlotStatus.AVAILABLE
                 || !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(LocalDateTime.now(clock))
                 || !locks.isLockedByUser(doctor.getDoctorId(),slot.getSlotDate(),slot.getSlotTime(),owner))
             throw new IllegalStateException("Reserve slot first");

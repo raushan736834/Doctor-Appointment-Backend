@@ -21,7 +21,7 @@ public interface AppointmentSlotRepo extends JpaRepository<AppointmentSlot, Stri
         SELECT s FROM AppointmentSlot s
         WHERE s.doctor.doctorId = :doctorId
           AND s.slotDate = :date
-          AND s.status = 'AVAILABLE'
+          AND s.status = 'AVAILABLE' AND s.closedBySchedule=false AND s.atCapacity=false
           AND s.doctor.accountStatus = COMPLETE
           AND (
                 :date > :today

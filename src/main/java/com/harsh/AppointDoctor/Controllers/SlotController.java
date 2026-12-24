@@ -45,7 +45,7 @@ public class SlotController {
         AppointmentSlot slot = slotRepo.findById(req.getSlotId())
                 .orElseThrow(() -> new RuntimeException("Slot not found"));
 
-        if (slot.getDoctor().getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE || slot.getStatus() != SlotStatus.AVAILABLE || !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))) {
+        if (slot.getDoctor().getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE || slot.isUnavailable() || slot.getStatus() != SlotStatus.AVAILABLE || !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(ApiResponse.error("Slot already booked",409));
         }
@@ -74,7 +74,7 @@ public class SlotController {
     public ResponseEntity<ApiResponse<?>> checkout(
             @jakarta.validation.Valid @RequestBody SlotLockRequest request, Authentication patient) {
         var slot = slotRepo.findById(request.getSlotId()).orElse(null);
-        if (slot != null && slot.getStatus() == SlotStatus.AVAILABLE
+        if (slot != null && !slot.isUnavailable() && slot.getStatus() == SlotStatus.AVAILABLE
                 && slot.getDoctor().getAccountStatus() == com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE) {
             var start = slot.getSlotDate().atTime(slot.getSlotTime()).atZone(clock.getZone()).toInstant();
             long ttl = Math.min(lockService.remainingMillis(slot, patient.getName()),

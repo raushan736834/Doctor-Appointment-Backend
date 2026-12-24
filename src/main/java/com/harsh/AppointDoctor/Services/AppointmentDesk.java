@@ -24,6 +24,7 @@ public class AppointmentDesk {
     private final CommonAppointmentService visits;
     private final AdminRefundService refunds;
     private final Clock clock;
+    private final ClinicSchedule schedule;
 
     public enum Action { CANCEL, REQUEST, APPROVE, DECLINE, MOVE }
     public record Snapshot(@NotNull UUID id, @NotBlank String slotId, Long requestId,
@@ -101,7 +102,7 @@ public class AppointmentDesk {
     public List<Slot> slots(UUID id,LocalDate date) {
         var b=bookings.findById(id).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
         check(movable(b));
-        return db.createQuery("from AppointmentSlot s where s.doctor=:doctor and s.slotDate=:day and s.status=:status order by s.slotTime",AppointmentSlot.class)
+        return db.createQuery("from AppointmentSlot s where s.doctor=:doctor and s.slotDate=:day and s.status=:status and s.closedBySchedule=false and s.atCapacity=false order by s.slotTime",AppointmentSlot.class)
             .setParameter("doctor",b.getSlot().getDoctor()).setParameter("day",date).setParameter("status",SlotStatus.AVAILABLE)
             .getResultList().stream().filter(s->date.atTime(s.getSlotTime()).isAfter(LocalDateTime.now(clock)))
             .map(s->new Slot(s.getSlotId(),s.getSlotTime())).toList();
@@ -188,5 +189,7 @@ public class AppointmentDesk {
                 && b.getPendingCancellationEvent()==null);
             cancel(b,v,actor,batch.reason().strip(),"EMERGENCY_CANCELLED");
         }
+        db.flush();
+        schedule.emergency(batch.doctorId(),batch.date());
     }
 }

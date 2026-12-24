@@ -10,6 +10,7 @@ import java.util.UUID;
 public class AppointmentDTO {
     @jakarta.validation.constraints.NotNull
     private UUID appointmentId;
+    private String affectedSlotId;
     private String reason;
     private String cancelledBy;
 }
