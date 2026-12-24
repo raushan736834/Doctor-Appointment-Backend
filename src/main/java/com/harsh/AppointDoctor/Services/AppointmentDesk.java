@@ -39,14 +39,14 @@ public class AppointmentDesk {
                         Long capturedAt,RefundStatus status,String refundId,Long started,String review) {}
     public record Detail(UUID id,String patient,String doctorId,String doctor,LocalDate date,LocalTime time,
                          String slotId,AppointmentStatus status,String method,boolean upcoming,boolean movable,
-                         boolean cancellable,Long requestId,Money payment,List<Entry> history) {}
+                         boolean cancellable,Long requestId,boolean inConsultation,Money payment,List<Entry> history) {}
 
     private static void check(boolean valid) {
         if(!valid) throw new ResponseStatusException(CONFLICT);
     }
     private boolean upcoming(AppointmentBooking b) {
         var s=b.getSlot();
-        return (b.getStatus()==AppointmentStatus.BOOKED || b.getStatus()==AppointmentStatus.RESCHEDULED)
+        return b.getConsultationStartedAt()==null && (b.getStatus()==AppointmentStatus.BOOKED || b.getStatus()==AppointmentStatus.RESCHEDULED)
             && s.getStatus()==SlotStatus.BOOKED && s.getSlotDate().atTime(s.getSlotTime()).isAfter(LocalDateTime.now(clock));
     }
     private boolean cash(AppointmentBooking b) {
@@ -94,7 +94,7 @@ public class AppointmentDesk {
         return new Detail(id,scope==FINANCE?null:b.getFullName(),d.getDoctorId(),
             scope==FINANCE?null:d.getFirstName()+" "+d.getLastName(),s.getSlotDate(),s.getSlotTime(),
             s.getSlotId(),b.getStatus(),b.getSelectedPayment(),upcoming(b),movable(b),upcoming(b)&&eligible(b),
-            scope==FINANCE?null:b.getPendingCancellationEvent(),money,history);
+            scope==FINANCE?null:b.getPendingCancellationEvent(),b.getConsultationStartedAt()!=null,money,history);
     }
 
     @Transactional(readOnly=true)

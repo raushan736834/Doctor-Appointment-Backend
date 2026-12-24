@@ -94,7 +94,7 @@ public class AdminReportingController {
         "patients",new Report("distinct u.email,u.firstName,u.lastName,case when size(u.roles)>1 then 'Mixed roles' else cast(u.userStatus as string) end,u.sessionVersion",PATIENTS,"u.email"),
         "directory",new Report("d.doctorId,d.firstName,d.lastName,d.accountStatus"," from Doctor d","d.doctorId"),
         "appointments",new Report("a.appointmentId,a.slot.slotDate,a.slot.slotTime,a.slot.doctor.doctorId,a.status,a.selectedPayment,a.slot.doctor.firstName,a.slot.doctor.lastName,a.fullName,a.slot.slotId,a.pendingCancellationEvent"," from AppointmentBooking a","a.slot.slotDate desc,a.slot.slotTime desc,a.appointmentId"),
-        "payments",new Report("p.orderId,p.capturedAtMs,p.amountPaise,p.refundStatus,p.refundId,b.appointmentId,b.status,p.receiptId,p.paymentId,b.selectedPayment,p.reviewReason"," from Payment p left join p.appointmentBooking b","case when p.reviewReason is null then 1 else 0 end,p.capturedAtMs desc,p.receiptId"),
+        "payments",new Report("p.orderId,p.capturedAtMs,p.amountPaise,p.refundStatus,p.refundId,b.appointmentId,b.status,p.receiptId,p.paymentId,b.selectedPayment,p.reviewReason,b.consultationStartedAt"," from Payment p left join p.appointmentBooking b","case when p.reviewReason is null then 1 else 0 end,p.capturedAtMs desc,p.receiptId"),
         "specializations",new Report("s.id,s.specialist,s.specialistOf,s.description"," from Specialist s","s.specialist,s.id"),
         "support",new Report("c.id,c.email,c.subject,c.message,c.resolved"," from ContactUs c","c.resolved,c.id desc"),
         "notifications",new Report("n.id,n.title,n.type,n.createdAt,n.isRead"," from Notification n","n.id desc"),

@@ -37,7 +37,7 @@ public class CommonAppointmentService {
 
     private void requireUpcoming(AppointmentBooking booking) {
         var slot = booking.getSlot();
-        if ((booking.getStatus() != AppointmentStatus.BOOKED && booking.getStatus() != AppointmentStatus.RESCHEDULED)
+        if (booking.getConsultationStartedAt()!=null || (booking.getStatus() != AppointmentStatus.BOOKED && booking.getStatus() != AppointmentStatus.RESCHEDULED)
                 || !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))) {
             throw new IllegalStateException("Appointment is no longer active");
         }
@@ -217,6 +217,7 @@ public class CommonAppointmentService {
         newSlot.setStatus(SlotStatus.BOOKED);
 
         booking.setPendingCancellationEvent(null);
+        booking.setCheckedInAt(null);
         booking.setSlot(newSlot);
         booking.setStatus(AppointmentStatus.RESCHEDULED);
 

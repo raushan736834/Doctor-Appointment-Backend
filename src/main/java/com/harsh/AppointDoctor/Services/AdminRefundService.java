@@ -25,7 +25,7 @@ public class AdminRefundService {
         var booking=bookings.lockById(id).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
         var status=booking.getStatus();
         boolean active=status==AppointmentStatus.BOOKED || status==AppointmentStatus.RESCHEDULED;
-        if ((!active && status!=AppointmentStatus.CANCELLED && status!=AppointmentStatus.EXPIRED)
+        if ((active && booking.getConsultationStartedAt()!=null) || (!active && status!=AppointmentStatus.CANCELLED && status!=AppointmentStatus.EXPIRED)
                 || !"ONLINE".equalsIgnoreCase(booking.getSelectedPayment()))
             throw new ResponseStatusException(CONFLICT);
 
