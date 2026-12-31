@@ -14,8 +14,10 @@ import com.harsh.AppointDoctor.Models.DoctorOnboarding.Doctor;
 import com.harsh.AppointDoctor.Models.DoctorProfile;
 import com.harsh.AppointDoctor.Models.Specialist;
 
+import com.harsh.AppointDoctor.Models.UserLocation;
 import com.harsh.AppointDoctor.Repo.SpecialistRepo;
 
+import com.harsh.AppointDoctor.Repo.UserLocationRepo;
 import com.harsh.AppointDoctor.Services.*;
 import com.harsh.AppointDoctor.Services.DoctorOnboardingService.DoctorService;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +40,7 @@ public class PublicController {
     private final UserAppointmentService appointmentService;
     private final RedisService redisService;
     private final DoctorProfileService doctorService;
+    private final UserLocationRepo userLocationRepo;
     private final ContactUsService contactUsService;
     private final SpecialistRepo repo;
     private final DoctorService doctorServices;
@@ -74,6 +77,12 @@ public class PublicController {
 
     @PostMapping("/nearby")
     public ResponseEntity<ApiResponse<List<DoctorSearchResponseDTO>>> findNearbyDoctors(@RequestBody NearbyDoctorRequest request) {
+
+        UserLocation location = new UserLocation();
+        location.setLatitude(request.getLatitude());
+        location.setLongitude(request.getLongitude());
+        location.setUpdatedAt(LocalDateTime.now());
+        userLocationRepo.save(location);
 
         String city = locationService.reverseGeocode(request.getLatitude(),request.getLongitude());
         List<DoctorProfile> doctors = doctorService.searchDoctorsByCityAndSpecialist(city, request.getSpecialist());

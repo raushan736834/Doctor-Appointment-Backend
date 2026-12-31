@@ -8,4 +8,5 @@ import java.util.Optional;
 
 @Repository
 public interface UserLocationRepo extends JpaRepository<UserLocation, Long> {
+    Optional<UserLocation> findByUserId(Long userId);
 }
