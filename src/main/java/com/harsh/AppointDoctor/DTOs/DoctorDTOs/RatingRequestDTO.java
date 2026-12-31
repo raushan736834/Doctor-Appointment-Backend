@@ -18,4 +18,5 @@ public class RatingRequestDTO {
     @Size(max = 1000, message = "Review text must not exceed 1000 characters")
     private String review;
     private boolean anonymous;
+    private boolean publishComment;
 }

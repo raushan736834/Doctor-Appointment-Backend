@@ -13,6 +13,7 @@ public class MailService {
     private JavaMailSender mailSender;
 
     public void sendSimpleEmail (String toEmail, String subject, String body){
+        if (WalkIn.unlinked(toEmail)) return;
         try{
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom("try.harsh95@gmail.com");

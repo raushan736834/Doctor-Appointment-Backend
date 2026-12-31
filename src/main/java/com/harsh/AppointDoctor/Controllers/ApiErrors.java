@@ -12,6 +12,11 @@ public class ApiErrors {
                 "errorCode", code, "status", status));
     }
 
+    @ExceptionHandler(com.harsh.AppointDoctor.Services.RescheduleError.Conflict.class)
+    ResponseEntity<?> reschedule(com.harsh.AppointDoctor.Services.RescheduleError.Conflict error) {
+        return failure(409,error.code.name(),error.getMessage());
+    }
+
     @ExceptionHandler({com.razorpay.RazorpayException.class, org.springframework.web.client.RestClientException.class})
     ResponseEntity<?> provider() {
         return failure(502, "PAYMENT_PROVIDER_ERROR", "Payment provider unavailable");

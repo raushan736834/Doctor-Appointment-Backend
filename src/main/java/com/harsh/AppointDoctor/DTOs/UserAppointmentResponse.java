@@ -31,4 +31,6 @@ public class UserAppointmentResponse {
     private Integer rating;
     private String review;
     private Boolean anonymous;
+    private boolean cashCollected;
+    private boolean noShow;
 }

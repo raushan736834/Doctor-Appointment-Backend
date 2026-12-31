@@ -20,6 +20,7 @@ public class Payment {
     private String checkoutSlot;
     private Integer amountPaise;
     private Long capturedAtMs;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Long refundCompletedMs;
     private String orderId;
     private String doctorId;
 

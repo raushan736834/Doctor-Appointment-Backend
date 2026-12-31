@@ -40,7 +40,7 @@ public class DoctorAppointmentService {
             int size,
             List<AppointmentStatus> statuses,
             LocalDate startDate,
-            LocalDate endDate
+            LocalDate endDate, boolean walkInsOnly
     ) {
         Pageable pageable = PageRequest.of(
                 page,
@@ -55,9 +55,13 @@ public class DoctorAppointmentService {
                 doctorId,
                 startDate,
                 endDate,
-                statuses,
+                statuses, walkInsOnly,
                 pageable
-        );
+        ).map(row -> {
+            if(row.isProposalEligible())row.setRescheduleUntil(DoctorRescheduling.deadline(
+                row.getAppointmentDate(),row.getAppointmentTime(),clock));
+            return row;
+        });
     }
 
     public String extractDoctorId(Authentication authentication) {

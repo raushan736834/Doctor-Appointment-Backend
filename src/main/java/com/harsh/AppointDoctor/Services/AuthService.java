@@ -26,6 +26,7 @@ import java.util.UUID;
 
 @Service
 public class AuthService {
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager db;
 
     @Autowired
     private UserRepo repo;
@@ -85,6 +86,7 @@ public class AuthService {
 
     @Transactional
     public void register(Users user) {
+        if (user.getRoles()!=null && user.getRoles().stream().anyMatch(r -> r!=Role.USER && r!=Role.DOCTOR)) throw new IllegalArgumentException();
         user.setPassword(encoder.encode(user.getPassword()));
         if (user.getRoles() == null) {
             user.setRoles(List.of(Role.USER));
@@ -96,7 +98,9 @@ public class AuthService {
                 user.setRoles(uppercaseRoles);
         }
 
-        Users savedUser = repo.save(user);
+        // Insert only. A concurrent registration must never overwrite an existing staff account.
+        db.persist(user);
+        Users savedUser = user;
         if (new HashSet<>(savedUser.getRoles()).containsAll(List.of(Role.USER,Role.DOCTOR))){
 
             DoctorProfile doctorProfile = new DoctorProfile();

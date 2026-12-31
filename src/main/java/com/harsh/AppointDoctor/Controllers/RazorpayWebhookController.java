@@ -85,6 +85,8 @@ public class RazorpayWebhookController {
         payment.clearWork();
         payment.setRefundId(id);
         payment.setRefundStatus(result);
+        if (result == RefundStatus.COMPLETED && payment.getRefundCompletedMs() == null)
+            payment.setRefundCompletedMs(System.currentTimeMillis());
         if (result==RefundStatus.FAILED) payment.setReviewReason("PROVIDER_FAILED");
     }
 }

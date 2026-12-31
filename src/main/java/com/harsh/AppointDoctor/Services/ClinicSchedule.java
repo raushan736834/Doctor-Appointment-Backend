@@ -26,7 +26,7 @@ public class ClinicSchedule {
     private final NotificationService inbox;
     private final AdminAccess access;
 
-    public enum Kind { LUNCH, TEMPORARY, EMERGENCY, HOLIDAY, VACATION, BLOCK, EXTEND }
+    public enum Kind { LUNCH, TEMPORARY, EMERGENCY, HOLIDAY, VACATION, BLOCK, EXTEND, ADMIN_BLOCK }
     public record Rule(UUID id, Kind kind, LocalDate start,LocalDate end,LocalTime from,LocalTime until,Set<DayOfWeek> weekdays){
         boolean applies(LocalDate date){
             return !date.isBefore(start) && (end==null||!date.isAfter(end))
@@ -40,10 +40,10 @@ public class ClinicSchedule {
     }
     public record Hours(Days day,LocalTime open,LocalTime close,boolean closed){}
     public record Week(List<Hours> hours,int minutes,Integer limit){}
-    public record Impact(UUID appointmentId,String name,LocalDate appointmentDate,LocalTime appointmentTime,String doctorId,boolean pending,String affectedSlotId){}
+    public record Impact(UUID appointmentId,String name,LocalDate appointmentDate,LocalTime appointmentTime,String doctorId,boolean pending,String affectedSlotId,Long rescheduleUntil){}
     public record View(Week week,List<Rule> rules,List<Impact> affected){}
     private void check(boolean ok){if(!ok)throw new ResponseStatusException(BAD_REQUEST,"Invalid availability");}
-    private Doctor owner(String id){
+    Doctor owner(String id){
         var d=doctors.lockReview(id).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
         db.refresh(d,PESSIMISTIC_WRITE);
         return d;
@@ -52,25 +52,28 @@ public class ClinicSchedule {
         if(d.getClinicInfos()==null)throw new ResponseStatusException(CONFLICT,"Complete clinic setup first");
         return d.getClinicInfos();
     }
-    private List<Rule> rules(Doctor d){
+    List<Rule> rules(Doctor d){
         if(d.getScheduleRules()==null)return new ArrayList<>();
         try{return new ArrayList<>(Arrays.asList(json.readValue(d.getScheduleRules(),Rule[].class)));}
         catch(java.io.IOException e){throw new IllegalStateException(e);}
     }
     private void save(Doctor d,List<Rule> rules){
+        storeRules(d,rules);
+        rebuild(d,14,true);
+    }
+    void storeRules(Doctor d,List<Rule> rules){
         try{
             String data=json.writeValueAsString(rules);
             check(data.length()<60000);
             d.setScheduleRules(data);
         }catch(java.io.IOException e){throw new IllegalStateException(e);}
-        rebuild(d,14,true);
     }
     public void emergency(String id,LocalDate day){
         add(id,new Rule(null,Kind.EMERGENCY,day,day,null,null,Set.of()));
     }
     public void add(String id,Rule r){
         var d=owner(id);
-        check(r.kind()!=null&&r.start()!=null&&!r.start().isBefore(LocalDate.now(clock)));
+        check(r.kind()!=Kind.ADMIN_BLOCK&&r.kind()!=null&&r.start()!=null&&!r.start().isBefore(LocalDate.now(clock)));
         Set<DayOfWeek> days=r.weekdays()==null?Set.of():r.weekdays();
         check(r.end()==null?!days.isEmpty():!r.end().isBefore(r.start()));
         if(r.kind()==Kind.BLOCK)check(r.from()!=null&&r.start().equals(r.end()));
@@ -86,7 +89,7 @@ public class ClinicSchedule {
     public void remove(String id,UUID key){
         var d=owner(id);
         var list=rules(d);
-        check(list.removeIf(r->r.id().equals(key)));
+        check(list.removeIf(r->r.kind()!=Kind.ADMIN_BLOCK&&r.id().equals(key)));
         save(d,list);
     }
     public void week(String id,Week week){
@@ -133,7 +136,8 @@ public class ClinicSchedule {
             order by s.slotDate,s.slotTime
             """,Object[].class).setParameter("id",id).setParameter("day",now.toLocalDate())
             .setParameter("now",now.toLocalTime()).getResultList().stream()
-            .map(r->new Impact((UUID)r[0],(String)r[1],(LocalDate)r[2],(LocalTime)r[3],id,r[4]!=null,(String)r[5])).toList();
+            .map(r->new Impact((UUID)r[0],(String)r[1],(LocalDate)r[2],(LocalTime)r[3],id,r[4]!=null,(String)r[5],
+                DoctorRescheduling.deadline((LocalDate)r[2],(LocalTime)r[3],clock))).toList();
     }
     public void generate(String id,int days){
         check(days>0&&days<=366);

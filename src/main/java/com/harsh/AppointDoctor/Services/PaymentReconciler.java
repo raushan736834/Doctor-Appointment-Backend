@@ -175,6 +175,7 @@ public class PaymentReconciler {
         if (result.review()!=null) {
             flag(p,result.review());
         } else if (result.status()==COMPLETED) {
+            if (p.getRefundCompletedMs() == null) p.setRefundCompletedMs(now);
             p.clearWork();
         } else if (result.status()==FAILED) {
             if (c.payment()!=null && c.refund()==null && p.getRefundStatus()!=INITIATED)

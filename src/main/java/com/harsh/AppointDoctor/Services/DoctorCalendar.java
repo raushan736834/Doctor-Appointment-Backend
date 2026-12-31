@@ -19,17 +19,19 @@ import static org.springframework.http.HttpStatus.*;
 @Transactional(readOnly=true)
 public class DoctorCalendar {
     private final EntityManager db;
+    private final Attendance attendance;
     private final Clock clock;
     private final DoctorAppointmentService doctors;
     private final AppointmentBookingRepo bookings;
     private final CommonAppointmentService changes;
+    private final RescheduleRequests requests;
 
     public record Opening(String id, LocalDate date, LocalTime time, boolean unavailable){}
     public record CalendarData(LocalDate today, LocalTime now, String zone, boolean paused, LocalDate activeDay,
-                               List<DoctorWorkspace.Visit> visits, List<Opening> slots){}
+                               List<DoctorWorkspace.Visit> visits, List<Opening> slots,int graceMinutes){}
     public record Previous(LocalDate date, LocalTime time){}
     public record Details(String phone,String email,String payment,List<Previous> history){}
-    public record Change(String slotId,String target,boolean confirmed,boolean agreed,String reason){}
+    public record Change(String slotId,String target,boolean confirmed,String reason){}
 
     public CalendarData range(Authentication actor,LocalDate start,int days){
         String doctor=doctors.extractDoctorId(actor);
@@ -42,7 +44,7 @@ public class DoctorCalendar {
         var visits=db.createQuery(DoctorWorkspace.VISITS+"""
             and s.slotDate>=:start and s.slotDate<:end order by s.slotDate,s.slotTime,a.appointmentId
             """,Object[].class).setParameter("doctor",doctor).setParameter("start",start).setParameter("end",end)
-            .getResultList().stream().map(DoctorWorkspace::visit).toList();
+            .getResultList().stream().map(r->DoctorWorkspace.visit(r,clock)).toList();
         var slots=db.createQuery("""
             select s.slotId,s.slotDate,s.slotTime,s.closedBySchedule,s.atCapacity from AppointmentSlot s
             where s.doctor.doctorId=:doctor and s.slotDate>=:start and s.slotDate<:end
@@ -57,7 +59,7 @@ public class DoctorCalendar {
             """,LocalDate.class).setParameter("doctor",doctor).setMaxResults(1).getResultList();
         boolean paused=db.createQuery("select count(d) from Doctor d where d.doctorId=:id and d.pausedOn=:day",Long.class)
             .setParameter("id",doctor).setParameter("day",today).getSingleResult()>0;
-        return new CalendarData(today,now.toLocalTime(),now.getZone().getId(),paused,active.isEmpty()?null:active.getFirst(),visits,slots);
+        return new CalendarData(today,now.toLocalTime(),now.getZone().getId(),paused,active.isEmpty()?null:active.getFirst(),visits,slots,attendance.graceMinutes());
     }
 
     private String payment(AppointmentBooking b){
@@ -76,17 +78,17 @@ public class DoctorCalendar {
             where a.appointmentId=:id and s.doctor.doctorId=:doctor and a.status<>'PAYMENT_PENDING'
             """,AppointmentBooking.class).setParameter("id",id).setParameter("doctor",doctor)
             .getResultStream().findFirst().orElseThrow(()->new ResponseStatusException(NOT_FOUND));
-        // Household members can share a booking account. Require a matching patient name and contact.
         List<Previous> history=List.of();
-        if(b.getFullName()!=null&&!b.getFullName().isBlank()&&b.getEmail()!=null&&!b.getEmail().isBlank()
-                &&b.getPhone()!=null&&!b.getPhone().isBlank()){
+        if(b.getPatientIdentityId()!=null && (b.getStatus()==AppointmentStatus.COMPLETED ||
+            ((b.getStatus()==AppointmentStatus.BOOKED||b.getStatus()==AppointmentStatus.RESCHEDULED)
+              && b.getConsultationStatus()!=ConsultationStatus.NO_SHOW &&
+              (b.getConsultationStartedAt()!=null||!b.getSlot().getSlotDate().atTime(b.getSlot().getSlotTime()).isBefore(LocalDateTime.now(clock)))))){
             history=db.createQuery("""
                 select s.slotDate,s.slotTime from AppointmentBooking a join a.slot s
-                where s.doctor.doctorId=:doctor and a.email=:owner and a.fullName=:name and a.phone=:phone
+                where s.doctor.doctorId=:doctor and a.patientIdentityId=:identity
                 and a.status='COMPLETED' and (s.slotDate<:day or (s.slotDate=:day and s.slotTime<:time))
                 order by s.slotDate desc,s.slotTime desc
-                """,Object[].class).setParameter("doctor",doctor).setParameter("owner",b.getEmail())
-                .setParameter("name",b.getFullName()).setParameter("phone",b.getPhone())
+                """,Object[].class).setParameter("doctor",doctor).setParameter("identity",b.getPatientIdentityId())
                 .setParameter("day",b.getSlot().getSlotDate()).setParameter("time",b.getSlot().getSlotTime())
                 .setMaxResults(5).getResultList().stream().map(r->new Previous((LocalDate)r[0],(LocalTime)r[1])).toList();
         }
@@ -94,12 +96,16 @@ public class DoctorCalendar {
     }
 
     @Transactional
-    public AppointmentStatus update(Authentication actor,UUID id,String action,Change request){
+    public String update(Authentication actor,UUID id,String action,Change request){
         var doctor=doctors.extractDoctorId(actor);
         if(!request.confirmed())throw new ResponseStatusException(BAD_REQUEST);
         var b=bookings.lockById(id).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
         var slot=b.getSlot();
         if(!doctor.equals(slot.getDoctor().getDoctorId()))throw new ResponseStatusException(NOT_FOUND);
+        if("move".equals(action)){
+            if(!slot.getSlotId().equals(request.slotId()))throw RescheduleError.ORIGINAL_APPOINTMENT_CHANGED.conflict();
+            RescheduleError.checkSource(b,clock);
+        }
         if(!slot.getSlotId().equals(request.slotId())||b.getPendingCancellationEvent()!=null
                 ||slot.getStatus()!=SlotStatus.BOOKED||b.getConsultationStartedAt()!=null
                 ||!Set.of(AppointmentStatus.BOOKED,AppointmentStatus.RESCHEDULED).contains(b.getStatus())
@@ -107,17 +113,17 @@ public class DoctorCalendar {
             throw new ResponseStatusException(CONFLICT);
         try{
             if("move".equals(action)){
-                if(!request.agreed()||request.target()==null||request.target().isBlank()||request.target().equals(request.slotId()))
+                if(request.target()==null||request.target().isBlank()||request.target().equals(request.slotId()))
                     throw new ResponseStatusException(BAD_REQUEST);
-                changes.calendarMove(b,request.target());
-                return b.getStatus();
+                requests.propose(b,request.target(),actor.getName(),"DOCTOR");
+                return "PENDING_PATIENT";
             }
             if(!"cancel".equals(action)||request.reason()==null||request.reason().isBlank()||request.reason().length()>200)
                 throw new ResponseStatusException(BAD_REQUEST);
             var dto=new AppointmentDTO();
             dto.setAppointmentId(id);
             dto.setReason(request.reason().strip());
-            return changes.cancelAppointment(dto,actor);
+            return changes.cancelAppointment(dto,actor).name();
         }catch(IllegalArgumentException|IllegalStateException ex){
             throw new ResponseStatusException(CONFLICT,"Visit or slot changed");
         }

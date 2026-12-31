@@ -40,6 +40,11 @@ public class AppointmentBooking {
     @Column(nullable = false)
     private AppointmentStatus status;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore private Integer followUpFee;
+    @com.fasterxml.jackson.annotation.JsonIgnore private java.time.LocalDate followUpFrom;
+    @com.fasterxml.jackson.annotation.JsonIgnore private java.time.LocalDate followUpUntil;
+    @com.fasterxml.jackson.annotation.JsonIgnore private java.time.LocalDate followUpReminder;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Integer agreedFee;
     private String reason;
     private String cancelledBy;
     @com.fasterxml.jackson.annotation.JsonIgnore private Long checkedInAt;
@@ -53,6 +58,8 @@ public class AppointmentBooking {
     private AppointmentSlot slot;
 
 
+    @com.fasterxml.jackson.annotation.JsonProperty(access=com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    @Column(length=36) private String patientIdentityId;
     private String fullName;
     private String patientEmail;
     private String selectedPayment;

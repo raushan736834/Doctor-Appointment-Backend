@@ -6,6 +6,7 @@ import com.harsh.AppointDoctor.Enums.SlotStatus;
 import com.harsh.AppointDoctor.Models.AppointmentSlot;
 import com.harsh.AppointDoctor.Repo.AppointmentSlotRepo;
 import com.harsh.AppointDoctor.Services.SlotLockService;
+import com.harsh.AppointDoctor.Services.RescheduleError;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -28,6 +29,7 @@ public class SlotController {
     private final java.time.Clock clock;
 
     @PostMapping("/lock")
+    @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<ApiResponse<?>> lockSlot(
             @jakarta.validation.Valid @RequestBody SlotLockRequest req,
             Authentication authentication
@@ -42,13 +44,12 @@ public class SlotController {
         UserDetails userDetails = (UserDetails) authentication.getPrincipal();
         String userEmail = userDetails.getUsername();
 
-        AppointmentSlot slot = slotRepo.findById(req.getSlotId())
+        AppointmentSlot slot = slotRepo.lockById(req.getSlotId())
                 .orElseThrow(() -> new RuntimeException("Slot not found"));
 
-        if (slot.getDoctor().getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE || slot.isUnavailable() || slot.getStatus() != SlotStatus.AVAILABLE || !slot.getSlotDate().atTime(slot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(ApiResponse.error("Slot already booked",409));
-        }
+        if (slot.getDoctor().getAccountStatus() != com.harsh.AppointDoctor.Enums.AccountStatus.COMPLETE)
+            throw RescheduleError.TARGET_SLOT_UNAVAILABLE.conflict();
+        RescheduleError.checkOpening(slot,clock);
 
         boolean locked = lockService.lockSlot(
                 slot.getDoctor().getDoctorId(),
@@ -58,8 +59,7 @@ public class SlotController {
         );
 
         if (!locked) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(ApiResponse.error("Slot is locked by another user", 409));
+            throw RescheduleError.TARGET_SLOT_LOCKED.conflict();
         }
 
         return ResponseEntity.ok().header("X-Reservation-Start", Long.toString(clock.millis()))

@@ -20,12 +20,12 @@ public class DoctorWorkspaceController {
         return ApiResponse.success(desk.overview(actor,date,days),"Schedule",200);
     }
 
-    public record Search(String q,int page) {}
+    public record Search(String q,int page,boolean signedOnly) {}
 
     // Keep patient names out of browser history and access-log URLs.
     @PostMapping("/patients")
     public ApiResponse<?> patients(Authentication actor,@RequestBody Search search) {
-        return ApiResponse.success(desk.patients(actor,search.q()==null?"":search.q(),search.page()),"Visits",200);
+        return ApiResponse.success(desk.patients(actor,search.q()==null?"":search.q(),search.page(),search.signedOnly()),"Visits",200);
     }
 
     @GetMapping("/reviews")
@@ -36,7 +36,8 @@ public class DoctorWorkspaceController {
     @PostMapping("/queue/control/{control}")
     public ApiResponse<?> control(Authentication actor,@PathVariable DoctorWorkspace.Control control,
             @RequestBody DoctorWorkspace.Command command){
-        desk.control(actor,control,command);
+        var called=desk.control(actor,control,command);
+        if(called!=null)return ApiResponse.success(java.util.Map.of("appointmentId",called),"Patient called",200);
         return ApiResponse.success(control,"Queue updated",200);
     }
 

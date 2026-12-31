@@ -37,10 +37,10 @@ public class CommonAppointmentController {
             @jakarta.validation.Valid @RequestBody RescheduleAppointmentReqDTO req,
             Authentication authentication
     ) {
-        appointmentService.rescheduleAppointment(req, authentication);
+        var result=appointmentService.rescheduleAppointment(req, authentication);
 
         return ResponseEntity.ok(
-                ApiResponse.success(null, "Appointment Rescheduled Successfully", 200)
+                ApiResponse.success(result, "PENDING_PATIENT".equals(result)?"Awaiting patient approval":"Appointment rescheduled", 200)
         );
     }
 

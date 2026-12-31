@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -39,7 +40,7 @@ public interface AppointmentBookingRepo
         spec.specialist,
         s.slotDate,
         s.slotTime,
-        p.consultationFees,
+        coalesce(b.followUpFee, b.agreedFee, p.consultationFees),
         p.yearOfExp, p.practiceStartDate,
         c.clinicAddress,
         c.clinicName,
@@ -48,7 +49,8 @@ public interface AppointmentBookingRepo
         d.doctorId,
         r.rating,
         r.review,
-        r.anonymous
+        r.anonymous, case when cash.appointmentId is null then false else true end,
+        case when b.consultationStatus='NO_SHOW' and b.status in ('BOOKED','RESCHEDULED') then true else false end
     )
     FROM AppointmentBooking b
     JOIN b.slot s
@@ -57,19 +59,22 @@ public interface AppointmentBookingRepo
     LEFT JOIN p.catalogEntry spec
     LEFT JOIN d.clinicInfos c
     LEFT JOIN DoctorRating r ON r.appointment = b
+    LEFT JOIN CashReceipt cash ON cash.appointmentId = b.appointmentId
     WHERE b.email = :email
       AND b.status IN :statuses
-      AND (:active = false OR s.slotDate > :today OR (s.slotDate = :today AND s.slotTime >= :now))
+      AND (:missed = false OR b.consultationStatus='NO_SHOW')
+      AND (:active = false OR (b.consultationStatus<>'NO_SHOW' AND (s.slotDate > :today OR (s.slotDate = :today AND s.slotTime >= :now))))
       AND (:past = false OR s.slotDate < :today)
     """, countQuery = """
     SELECT count(b) FROM AppointmentBooking b JOIN b.slot s
     WHERE b.email = :email
       AND b.status IN :statuses
-      AND (:active = false OR s.slotDate > :today OR (s.slotDate = :today AND s.slotTime >= :now))
+      AND (:missed = false OR b.consultationStatus='NO_SHOW')
+      AND (:active = false OR (b.consultationStatus<>'NO_SHOW' AND (s.slotDate > :today OR (s.slotDate = :today AND s.slotTime >= :now))))
       AND (:past = false OR s.slotDate < :today)
     """)
     Page<UserAppointmentResponse> listForPatient(
-            String email, List<AppointmentStatus> statuses, boolean active, boolean past,
+            String email, List<AppointmentStatus> statuses, boolean active, boolean past, boolean missed,
             LocalDate today, java.time.LocalTime now, Pageable pageable);
 
     /* ---------------- BASIC ---------------- */
@@ -90,12 +95,16 @@ public interface AppointmentBookingRepo
 
     /* -------- BOOKINGS FOR A DOCTOR ON A DATE -------- */
 
-    List<AppointmentBooking>
-    findBySlot_Doctor_DoctorIdAndSlot_SlotDateAndStatusIn(
-            String doctorId,
-            LocalDate slotDate,
-            List<AppointmentStatus> status
-    );
+    @Query("""
+        select distinct s.slotTime
+        from AppointmentBooking b join b.slot s
+        where s.doctor.doctorId = :doctorId and s.slotDate = :date
+          and b.status in :statuses
+        order by s.slotTime
+        """)
+    List<LocalTime> findBookedTimes(@Param("doctorId") String doctorId,
+                                    @Param("date") LocalDate date,
+                                    @Param("statuses") List<AppointmentStatus> statuses);
 
     @Query("""
     SELECT new com.harsh.AppointDoctor.DTOs.DoctorDTOs.DoctorAppointmentResponseDTO(
@@ -107,7 +116,15 @@ public interface AppointmentBookingRepo
         s.slotTime,
         b.status,
         b.selectedPayment,
-        p.consultationFees
+        coalesce(b.followUpFee, b.agreedFee, p.consultationFees),
+        case when b.consultationStatus='NO_SHOW' and b.status in ('BOOKED','RESCHEDULED') then true else false end,
+        case when b.status in ('BOOKED','RESCHEDULED') and s.status='BOOKED'
+          and b.consultationStartedAt is null and b.pendingCancellationEvent is null
+          and b.consultationStatus<>'NO_SHOW' and b.email is not null and b.email not like 'walk-in:%'
+          then true else false end,
+        case when b.email like 'walk-in:%' and b.email not like '%@%' then true else false end,
+        b.consultationStatus, b.queueToken,
+        case when b.pendingCancellationEvent is not null then true else false end
     )
     FROM AppointmentBooking b
     JOIN b.slot s
@@ -116,12 +133,14 @@ public interface AppointmentBookingRepo
     WHERE d.doctorId = :doctorId
       AND s.slotDate BETWEEN :startDate AND :endDate
       AND b.status IN :statuses
+      AND (:walkInsOnly=false OR (b.email like 'walk-in:%' and b.email not like '%@%'))
 """)
     Page<DoctorAppointmentResponseDTO> findDoctorAppointmentsBetweenDates(
             @Param("doctorId") String doctorId,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             @Param("statuses") List<AppointmentStatus> statuses,
+            @Param("walkInsOnly") boolean walkInsOnly,
             Pageable pageable
     );
 

@@ -35,6 +35,7 @@ public class CommonAppointmentService {
     private final SlotLockService lockService;
 
     private final java.time.Clock clock;
+    private final RescheduleRequests requests;
 
     private void checkAffected(AppointmentBooking visit,String expected){
         if(expected==null)return;
@@ -72,6 +73,7 @@ public class CommonAppointmentService {
             throw new IllegalStateException("Cancellation requires at least 24 hours notice");
         }
         appointment.setPendingCancellationEvent(null);
+        requests.supersede(appointment.getAppointmentId());
         appointment.setCancelledBy(cancelledBy);
         appointment.setReason(dto.getReason());
 
@@ -135,6 +137,7 @@ public class CommonAppointmentService {
     }
 
     private void performCancellation(AppointmentBooking appointment) {
+        requests.supersede(appointment.getAppointmentId());
         appointment.setStatus(AppointmentStatus.CANCELLED);
         var released=slotRepo.lockById(appointment.getSlot().getSlotId()).orElseThrow();
         schedule.refresh(released);
@@ -161,7 +164,7 @@ public class CommonAppointmentService {
     }
 
     @Transactional
-    public void rescheduleAppointment(
+    public String rescheduleAppointment(
             RescheduleAppointmentReqDTO req,
             Authentication authentication
     ) {
@@ -186,36 +189,55 @@ public class CommonAppointmentService {
             throw new AccessDeniedException("Unauthorized role");
         }
 
-        checkAffected(booking,req.getAffectedSlotId());
-        move(booking,req.getNewSlotId(),userEmail,principal.isDoctor() ? "DOCTOR" : "PATIENT");
+        if(req.getAffectedSlotId()!=null){
+            RescheduleError.checkSource(booking,clock);
+            try {
+                checkAffected(booking,req.getAffectedSlotId());
+            } catch(org.springframework.web.server.ResponseStatusException changed) {
+                throw RescheduleError.ORIGINAL_APPOINTMENT_CHANGED.conflict();
+            }
+        }
+        if(principal.isDoctor()){
+            requests.propose(booking,req.getNewSlotId(),userEmail,"DOCTOR");
+            return "PENDING_PATIENT";
+        }
+        move(booking,req.getNewSlotId(),userEmail,"PATIENT",false);
+        requests.supersede(booking.getAppointmentId());
+        return "RESCHEDULED";
     }
 
-    void move(AppointmentBooking booking, String target, String userEmail, String actor) {
-        move(booking,target,userEmail,actor,"ADMIN".equals(actor));
-    }
-
-    void calendarMove(AppointmentBooking booking,String target){
-        move(booking,target,"calendar:"+java.util.UUID.randomUUID(),"DOCTOR",true);
+    @Transactional
+    public void reply(java.util.UUID bookingId,String requestId,String owner,boolean accept){
+        var booking=appointmentRepo.lockById(bookingId).orElseThrow(()->new org.springframework.web.server.ResponseStatusException(
+            org.springframework.http.HttpStatus.NOT_FOUND));
+        var request=requests.decide(booking,requestId,owner,accept);
+        if(accept){
+            try{
+                move(booking,request.getProposedSlot(),"approval:"+java.util.UUID.randomUUID(),"PATIENT",true);
+            }catch(IllegalArgumentException|IllegalStateException ex){
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,"The proposed slot is unavailable");
+            }
+        }
     }
 
     private void move(AppointmentBooking booking,String target,String userEmail,String actor,boolean temporary){
-        requireUpcoming(booking);
+        RescheduleError.checkSource(booking,clock);
         AppointmentSlot oldSlot = booking.getSlot();
 
         AppointmentSlot newSlot = slotRepo.lockById(target)
-                .orElseThrow(() -> new IllegalArgumentException("New Slot not found"));
+                .orElseThrow(RescheduleError.TARGET_SLOT_UNAVAILABLE::conflict);
 
         if (oldSlot.getSlotId().equals(newSlot.getSlotId())) {
             return;
         }
 
         schedule.refresh(newSlot);
-        // Prevent double booking
-        if (!oldSlot.getDoctor().getDoctorId().equals(newSlot.getDoctor().getDoctorId())
-                || !newSlot.getSlotDate().atTime(newSlot.getSlotTime()).isAfter(java.time.LocalDateTime.now(clock))
-                || newSlot.isUnavailable() || newSlot.getStatus() != SlotStatus.AVAILABLE) {
-            throw new IllegalStateException("Selected slot already booked");
+        if (booking.getFollowUpFrom() != null && (newSlot.getSlotDate().isBefore(booking.getFollowUpFrom())
+                || newSlot.getSlotDate().isAfter(booking.getFollowUpUntil()))) {
+            throw RescheduleError.FOLLOW_UP_WINDOW_VIOLATION.conflict();
         }
+        RescheduleError.checkTarget(booking,newSlot,clock);
 
         //  Redis lock verification
         boolean locked = temporary
@@ -228,7 +250,7 @@ public class CommonAppointmentService {
         );
 
         if (!locked) {
-            throw new IllegalStateException("Slot lock expired or owned by another user");
+            throw (temporary ? RescheduleError.TARGET_SLOT_LOCKED : RescheduleError.TARGET_SLOT_HOLD_INVALID).conflict();
         }
 
         if(temporary)lockService.releaseTemporaryHold(newSlot,userEmail);
@@ -248,6 +270,7 @@ public class CommonAppointmentService {
         booking.setCheckedInAt(null);
         booking.setQueueToken(null);
         booking.setConsultationStatus(com.harsh.AppointDoctor.Enums.ConsultationStatus.SCHEDULED);
+        if (booking.getFollowUpFrom() != null) booking.setFollowUpReminder(newSlot.getSlotDate().minusDays(1));
         booking.setSlot(newSlot);
         booking.setStatus(AppointmentStatus.RESCHEDULED);
 

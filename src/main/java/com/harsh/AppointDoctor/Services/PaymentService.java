@@ -67,6 +67,8 @@ public class PaymentService {
         return new Order(id,price.amount());
     }
 
+    public static final class CapturePending extends RuntimeException {}
+
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean verifyCheckout(String owner,String orderId,String paymentId,String signature) {
         if (orderId==null || paymentId==null || signature==null || !paymentId.matches("pay_[A-Za-z0-9]+")
@@ -76,6 +78,14 @@ public class PaymentService {
         if (before.getPaymentId()!=null) return paymentId.equals(before.getPaymentId());
         JSONObject capture = gateway.payment(paymentId);
         if (!paymentId.equals(capture.optString("id"))) return false;
+        // Checkout can return before automatic capture. Never authorize a booking on this state.
+        if ("authorized".equals(capture.optString("status"))) {
+            if (!orderId.equals(capture.optString("order_id")) || !"INR".equals(capture.optString("currency"))
+                    || !matchesAmount(capture,before.getAmountPaise())
+                    || (capture.has("amount_refunded") && capture.getBigDecimal("amount_refunded").signum()!=0))
+                return false;
+            throw new CapturePending();
+        }
         return Boolean.TRUE.equals(tx.execute(status -> {
             var p = payments.lockById(orderId).orElseThrow();
             if (!eligible(p,owner)) return false;

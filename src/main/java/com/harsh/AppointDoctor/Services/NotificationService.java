@@ -19,6 +19,7 @@ public class NotificationService {
     private final StompNotificationService stompNotificationService;
 
     private void store(Notification notification) {
+        if (WalkIn.unlinked(notification.getUserEmail())) return;
         var saved=notificationRepository.save(notification);
         Runnable send=()->stompNotificationService.sendNotificationToUser(saved.getUserEmail(),saved);
         if(TransactionSynchronizationManager.isSynchronizationActive()

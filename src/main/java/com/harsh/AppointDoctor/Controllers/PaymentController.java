@@ -28,6 +28,11 @@ public class PaymentController {
         return ResponseEntity.ok(ApiResponse.success(result, "", 200));
     }
 
+    @ExceptionHandler(PaymentService.CapturePending.class)
+    public ResponseEntity<?> capturePending() {
+        return ResponseEntity.accepted().body(ApiResponse.error("CAPTURE_PENDING", 202));
+    }
+
     @PostMapping("/verify")
     public ResponseEntity<?> verify(@Valid @RequestBody Verify req, Principal actor) {
         if (!paymentService.verifyCheckout(actor.getName(), req.razorpay_order_id(),

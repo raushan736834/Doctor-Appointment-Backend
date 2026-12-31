@@ -27,32 +27,38 @@ import static com.harsh.AppointDoctor.Enums.AppointmentStatus.*;
 @Transactional(readOnly=true)
 public class DoctorWorkspace {
     private final EntityManager db;
+    private final Attendance attendance;
     private final Clock clock;
+    private final PatientIdentities identities;
     private final NotificationService notifications;
     private final DoctorAppointmentService appointments;
     private final AppointmentBookingRepo bookings;
     private final DoctorRepo doctors;
 
     public record Visit(UUID id,String name,LocalDate date,LocalTime time,String slotId,AppointmentStatus status,
-                        String method,Long arrival,Long started,Long completed,boolean pending,ConsultationStatus phase,Integer token) {}
+                        String method,Long arrival,Long started,Long completed,boolean pending,ConsultationStatus phase,Integer token,Long rescheduleUntil,boolean inPersonWalkIn) {}
     public record Day(LocalDate date,long total,long completed,long cancelled,long arrivals) {}
     public record CollectionsSummary(long captured,long refunded,long unresolved) {}
     public record Board(LocalDate today,LocalTime now,String zone,LocalDate date,List<Visit> visits,
-                        List<LocalTime> available,List<Day> days,CollectionsSummary money,LocalDate activeDay,boolean paused) {}
+                        List<LocalTime> available,List<Day> days,CollectionsSummary money,LocalDate activeDay,boolean paused,int graceMinutes) {}
     public record Page<T>(List<T> rows,boolean more) {}
     public record Review(int stars,String comment,LocalDateTime date) {}
     public enum Action { CHECK_IN, ENQUEUE, START, COMPLETE, SKIP, RETURN, NO_SHOW_VISIT }
-    public record Transition(String slotId) {}
+    public record Transition(String slotId,ConsultationStatus phase) {
+        public Transition(String slotId){this(slotId,null);}
+    }
 
     static final String VISITS="""
         select a.appointmentId,a.fullName,s.slotDate,s.slotTime,s.slotId,a.status,a.selectedPayment,
-               a.checkedInAt,a.consultationStartedAt,a.completedAt,a.pendingCancellationEvent,a.consultationStatus,a.queueToken
+               a.checkedInAt,a.consultationStartedAt,a.completedAt,a.pendingCancellationEvent,a.consultationStatus,a.queueToken,
+               case when a.email like 'walk-in:%' and a.email not like '%@%' then true else false end
         from AppointmentBooking a join a.slot s
         where s.doctor.doctorId=:doctor and a.status <> 'PAYMENT_PENDING'
         """;
-    static Visit visit(Object[] r) {
+    static Visit visit(Object[] r,Clock clock) {
         return new Visit((UUID)r[0],(String)r[1],(LocalDate)r[2],(LocalTime)r[3],(String)r[4],
-                (AppointmentStatus)r[5],(String)r[6],(Long)r[7],(Long)r[8],(Long)r[9],r[10]!=null,(ConsultationStatus)r[11],(Integer)r[12]);
+                (AppointmentStatus)r[5],(String)r[6],(Long)r[7],(Long)r[8],(Long)r[9],r[10]!=null,(ConsultationStatus)r[11],(Integer)r[12],
+                DoctorRescheduling.deadline((LocalDate)r[2],(LocalTime)r[3],clock),(Boolean)r[13]);
     }
 
     public Board overview(Authentication actor,LocalDate requested,int days) {
@@ -63,7 +69,7 @@ public class DoctorWorkspace {
         var day=requested==null?today:requested;
         if(day.isBefore(today.minusYears(5))||day.isAfter(today.plusYears(2)))throw new ResponseStatusException(BAD_REQUEST);
         var visits=db.createQuery(VISITS+" and s.slotDate=:date order by s.slotTime,a.appointmentId",Object[].class)
-                .setParameter("doctor",doctor).setParameter("date",day).getResultList().stream().map(DoctorWorkspace::visit).toList();
+                .setParameter("doctor",doctor).setParameter("date",day).getResultList().stream().map(r->DoctorWorkspace.visit(r,clock)).toList();
         var available=db.createQuery("""
             select s.slotTime from AppointmentSlot s where s.doctor.doctorId=:doctor
             and s.slotDate=:day and s.status='AVAILABLE' and s.closedBySchedule=false and s.atCapacity=false and
@@ -101,21 +107,25 @@ public class DoctorWorkspace {
         return new Board(today,current.toLocalTime(),clock.getZone().getId(),day,visits,available,List.copyOf(series.values()),
                 new CollectionsSummary((long)amounts[0],(long)amounts[1],(long)amounts[2]),activeDay.isEmpty()?null:activeDay.getFirst(),
                 db.createQuery("select count(d) from Doctor d where d.doctorId=:id and d.pausedOn=:day",Long.class)
-                  .setParameter("id",doctor).setParameter("day",day).getSingleResult()>0);
+                  .setParameter("id",doctor).setParameter("day",day).getSingleResult()>0,attendance.graceMinutes());
     }
 
     private int offset(int page){
         if(page<0||page>100000)throw new ResponseStatusException(BAD_REQUEST);
         return page*20;
     }
-    public Page<Visit> patients(Authentication actor,String text,int page){
+    public Page<Visit> patients(Authentication actor,String text,int page,boolean signedOnly){
         if(text.length()>100)throw new ResponseStatusException(BAD_REQUEST);
-        var rows=db.createQuery(VISITS+"""
+        String signedFilter = signedOnly ? """
+                and a.status = 'COMPLETED' and a.completedAt is not null
+                and exists (select c.id from SignedConsultation c where c.visitId = a.appointmentId)
+                """ : "";
+        var rows=db.createQuery(VISITS + signedFilter + """
                 and locate(lower(:term),lower(coalesce(a.fullName,'')))>0
                 order by s.slotDate desc,s.slotTime desc,a.appointmentId
                 """,Object[].class).setParameter("doctor",appointments.extractDoctorId(actor))
                 .setParameter("term",text.strip()).setFirstResult(offset(page)).setMaxResults(21).getResultList();
-        return new Page<>(rows.stream().limit(20).map(DoctorWorkspace::visit).toList(),rows.size()>20);
+        return new Page<>(rows.stream().limit(20).map(r->DoctorWorkspace.visit(r,clock)).toList(),rows.size()>20);
     }
     public Page<Review> reviews(Authentication actor,int page){
         var rows=db.createQuery("""
@@ -144,8 +154,11 @@ public class DoctorWorkspace {
     public record Command(LocalDate day,Integer minutes) {}
 
     @Transactional
-    public void control(Authentication actor, Control control, Command cmd){
-        String id=appointments.extractDoctorId(actor);
+    public UUID control(Authentication actor, Control control, Command cmd){
+        return controlFor(appointments.extractDoctorId(actor),control,cmd);
+    }
+
+    UUID controlFor(String id, Control control, Command cmd){
         var doctor=lock(id);
         var today=LocalDate.now(clock);
         require(today.equals(cmd.day()));
@@ -153,7 +166,7 @@ public class DoctorWorkspace {
         if(control==Control.PAUSE || control==Control.RESUME){
             require(paused==(control==Control.RESUME));
             doctor.setPausedOn(paused?null:today);
-            return;
+            return null;
         }
         var waiting=db.createQuery("""
             select a from AppointmentBooking a join a.slot s where s.doctor.doctorId=:id
@@ -166,7 +179,7 @@ public class DoctorWorkspace {
         if(control==Control.DELAY){
             require(cmd.minutes()!=null && cmd.minutes()>0 && cmd.minutes()<=180);
             for(var b:waiting)notifyVisit(b,"The clinic is running about "+cmd.minutes()+" minutes late.");
-            return;
+            return null;
         }
         require(!paused);
         free(id,today);
@@ -175,6 +188,7 @@ public class DoctorWorkspace {
                 .findFirst().orElseThrow(()->new ResponseStatusException(CONFLICT));
         next.setConsultationStatus(CALLED);
         notifyVisit(next,"It is your turn. Please proceed to the consultation room.");
+        return next.getAppointmentId();
     }
 
     private void free(String id,LocalDate day){
@@ -188,7 +202,10 @@ public class DoctorWorkspace {
 
     @Transactional
     public void progress(Authentication actor,UUID id,Action action,Transition expected){
-        String doctor=appointments.extractDoctorId(actor);
+        progressFor(actor.getName(),appointments.extractDoctorId(actor),id,action,expected);
+    }
+
+    void progressFor(String actor,String doctor,UUID id,Action action,Transition expected){
         var owner=lock(doctor);
         var b=bookings.lockById(id).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
         var s=b.getSlot();
@@ -199,9 +216,7 @@ public class DoctorWorkspace {
         var today=now.toLocalDate();
         var phase=b.getConsultationStatus();
         if(action==Action.COMPLETE){
-            require(phase==IN_CONSULTATION && b.getConsultationStartedAt()!=null);
-            appointments.markAppointmentAsComplete(id,actor);
-            return;
+            throw new ResponseStatusException(CONFLICT,"Sign the consultation to complete it");
         }
         require(s.getSlotDate().equals(today) && b.getConsultationStartedAt()==null);
         boolean due=!s.getSlotTime().isAfter(now.toLocalTime());
@@ -222,9 +237,8 @@ public class DoctorWorkspace {
             case SKIP -> { require(phase==CALLED || phase==WAITING || phase==CHECKED_IN); b.setConsultationStatus(SKIPPED); }
             case RETURN -> { require(phase==SKIPPED); b.setConsultationStatus(WAITING); }
             case NO_SHOW_VISIT -> {
-                require(due && (phase==SCHEDULED || phase==SKIPPED || phase==CALLED));
-                b.setConsultationStatus(NO_SHOW);
-                notifyVisit(b,"Marked as a no-show. Contact the clinic if this is incorrect.");
+                var observed=expected.phase()==null?SCHEDULED:expected.phase();
+                attendance.apply(actor,b,new Attendance.Change(expected.slotId(),observed,0L),false);
             }
             case START -> {
                 require(due && !today.equals(owner.getPausedOn()) && b.getCheckedInAt()!=null);
@@ -232,6 +246,7 @@ public class DoctorWorkspace {
                     require(phase==WAITING || phase==CHECKED_IN);
                     free(doctor,today);
                 }
+                identities.ensureVisitIdentity(b,actor);
                 b.setConsultationStatus(IN_CONSULTATION);
                 b.setConsultationStartedAt(clock.millis());
             }

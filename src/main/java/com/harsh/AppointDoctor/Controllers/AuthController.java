@@ -88,7 +88,7 @@ public class AuthController {
                 return new ResponseEntity<>(ApiResponse.error("Email already in use",409), HttpStatus.CONFLICT);
             }
             // Add the user
-            if (user.getRoles() != null && user.getRoles().contains(Role.ADMIN)) {
+            if (user.getRoles() != null && (user.getRoles().contains(Role.ADMIN) || user.getRoles().contains(Role.RECEPTIONIST))) {
                 return ResponseEntity.status(403).body(ApiResponse.error("Access denied", 403));
             }
             user.setOtp(0);

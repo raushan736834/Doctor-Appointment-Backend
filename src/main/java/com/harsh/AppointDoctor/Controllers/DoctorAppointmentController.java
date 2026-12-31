@@ -52,6 +52,7 @@ public class DoctorAppointmentController {
             @RequestParam LocalDate startDate,
             @RequestParam LocalDate endDate,
             @RequestParam(defaultValue = "BOOKED") List<AppointmentStatus> statuses,
+            @RequestParam(defaultValue = "false") boolean walkInsOnly,
             Authentication authentication,
             PagedResourcesAssembler<DoctorAppointmentResponseDTO> assembler
     ) {
@@ -64,7 +65,7 @@ public class DoctorAppointmentController {
 
         Page<DoctorAppointmentResponseDTO> pageResult =
                 appointmentService.getDoctorAppointments(
-                        doctorId, page, size, statuses, startDate, endDate
+                        doctorId, page, size, statuses, startDate, endDate, walkInsOnly
                 );
 
         PagedModel<EntityModel<DoctorAppointmentResponseDTO>> model =
@@ -78,7 +79,6 @@ public class DoctorAppointmentController {
             @PathVariable UUID appointmentId,
             Authentication authentication
     ) {
-        appointmentService.markAppointmentAsComplete(appointmentId, authentication);
-        return ResponseEntity.ok(ApiResponse.success(null, "Appointment marked as complete", 200));
+        return ResponseEntity.status(409).body(ApiResponse.error("Sign the consultation to complete it",409));
     }
 }

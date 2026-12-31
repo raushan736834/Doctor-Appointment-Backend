@@ -16,6 +16,21 @@ public class SlotLockService {
     private final StringRedisTemplate redisTemplate;
     private static final Duration LOCK_TTL = Duration.ofMinutes(5);
 
+    // Pipeline existence checks so a day view does not read reservation owners.
+    public java.util.Set<LocalTime> heldTimes(String doctorId, LocalDate day, java.util.List<LocalTime> times) {
+        if (times.isEmpty()) return java.util.Set.of();
+        var results = redisTemplate.executePipelined((org.springframework.data.redis.core.RedisCallback<Object>) connection -> {
+            for (var time : times) {
+                connection.keyCommands().exists(key(doctorId, day, time).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            return null;
+        });
+        if(results==null || results.size()!=times.size())throw new IllegalStateException("Reservation check incomplete");
+        var held = new java.util.HashSet<LocalTime>();
+        for (int i=0; i<times.size(); i++) if (!Boolean.FALSE.equals(results.get(i))) held.add(times.get(i));
+        return held;
+    }
+
     public boolean lockSlot(
             String doctorId,
             LocalDate date,

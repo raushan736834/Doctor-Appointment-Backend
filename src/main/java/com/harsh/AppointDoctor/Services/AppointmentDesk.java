@@ -25,12 +25,13 @@ public class AppointmentDesk {
     private final AdminRefundService refunds;
     private final Clock clock;
     private final ClinicSchedule schedule;
+    private final RescheduleRequests requests;
 
     public enum Action { CANCEL, REQUEST, APPROVE, DECLINE, MOVE }
     public record Snapshot(@NotNull UUID id, @NotBlank String slotId, Long requestId,
                            String receiptId, Integer expectedPaise) {}
     public record Change(@NotNull Action action, @NotBlank @Size(max=200) String reason,
-                         @Valid @NotNull Snapshot visit, String target, Boolean consent) {}
+                         @Valid @NotNull Snapshot visit, String target, Boolean confirmRequest) {}
     public record Emergency(@NotBlank String doctorId, @NotNull LocalDate date,
                             @NotBlank @Size(max=200) String reason,
                             @NotNull @Size(min=2,max=20) List<@NotNull @Valid Snapshot> visits) {}
@@ -101,15 +102,21 @@ public class AppointmentDesk {
     @Transactional(readOnly=true)
     public List<Slot> slots(UUID id,LocalDate date) {
         var b=bookings.findById(id).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
-        check(movable(b));
+        RescheduleError.checkSource(b,clock);
+        if(!movable(b))throw RescheduleError.PROPOSAL_NOT_ALLOWED.conflict();
         return db.createQuery("from AppointmentSlot s where s.doctor=:doctor and s.slotDate=:day and s.status=:status and s.closedBySchedule=false and s.atCapacity=false order by s.slotTime",AppointmentSlot.class)
             .setParameter("doctor",b.getSlot().getDoctor()).setParameter("day",date).setParameter("status",SlotStatus.AVAILABLE)
             .getResultList().stream().filter(s->date.atTime(s.getSlotTime()).isAfter(LocalDateTime.now(clock)))
             .map(s->new Slot(s.getSlotId(),s.getSlotTime())).toList();
     }
 
-    private AppointmentBooking lock(Snapshot v) {
+    private AppointmentBooking lock(Snapshot v,boolean moving) {
         var b=bookings.lockById(v.id()).orElseThrow(()->new ResponseStatusException(NOT_FOUND));
+        if(moving){
+            RescheduleError.checkSource(b,clock);
+            if(!b.getSlot().getSlotId().equals(v.slotId()) || !Objects.equals(v.requestId(),b.getPendingCancellationEvent()))
+                throw RescheduleError.ORIGINAL_APPOINTMENT_CHANGED.conflict();
+        }
         check(b.getSlot().getSlotId().equals(v.slotId()) && Objects.equals(v.requestId(),b.getPendingCancellationEvent()));
         return b;
     }
@@ -136,7 +143,7 @@ public class AppointmentDesk {
         var scope=access.scope(actor);
         if(scope!=FULL && scope!=SUPPORT)throw new ResponseStatusException(FORBIDDEN);
         check(id.equals(c.visit().id()));
-        var b=lock(c.visit());
+        var b=lock(c.visit(),c.action()==Action.MOVE);
         String reason=c.reason().strip();
         boolean pending=b.getPendingCancellationEvent()!=null;
         switch(c.action()){
@@ -162,17 +169,17 @@ public class AppointmentDesk {
                 cancel(b,c.visit(),actor,reason,"ADMIN_CANCELLED");
             }
             case MOVE -> {
-                if(!Boolean.TRUE.equals(c.consent()) || c.target()==null || c.target().isBlank())
+                if(!Boolean.TRUE.equals(c.confirmRequest()) || c.target()==null || c.target().isBlank())
                     throw new ResponseStatusException(BAD_REQUEST);
-                check(movable(b) && !c.target().equals(c.visit().slotId()));
+                if(!movable(b))throw RescheduleError.PROPOSAL_NOT_ALLOWED.conflict();
                 var old=b.getSlot();
                 try {
-                    visits.move(b,c.target(),"admin:"+UUID.randomUUID(),"ADMIN");
+                    requests.propose(b,c.target(),actor,"ADMIN");
                 } catch(IllegalArgumentException | IllegalStateException conflict) {
                     throw new ResponseStatusException(CONFLICT);
                 }
-                log(b,actor,"RESCHEDULED_WITH_CONSENT",old.getSlotDate()+" "+old.getSlotTime()+" to "+
-                    b.getSlot().getSlotDate()+" "+b.getSlot().getSlotTime()+" | "+reason);
+                log(b,actor,"RESCHEDULE_REQUESTED",old.getSlotDate()+" "+old.getSlotTime()+" to "+
+                    "proposed slot "+c.target()+" | "+reason);
             }
         }
     }
@@ -183,7 +190,7 @@ public class AppointmentDesk {
         var sorted=batch.visits().stream().sorted(Comparator.comparing(Snapshot::id)).toList();
         check(sorted.stream().map(Snapshot::id).distinct().count()==sorted.size());
         for(var v:sorted){
-            var b=lock(v);
+            var b=lock(v,false);
             var s=b.getSlot();
             check(batch.doctorId().equals(s.getDoctor().getDoctorId()) && batch.date().equals(s.getSlotDate())
                 && b.getPendingCancellationEvent()==null);

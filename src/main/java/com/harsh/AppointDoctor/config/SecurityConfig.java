@@ -71,9 +71,10 @@ public class SecurityConfig {
                                 // Preserve the original HTTP error on internal servlet redispatch.
                                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                                 .requestMatchers(HttpMethod.POST, "/webhook/razorpay").permitAll()
+                                .requestMatchers("/appointment/doctor/assistant").hasRole("DOCTOR")
                                 .requestMatchers(HttpMethod.GET, "/appointment/user/appointments",
                                         "/appointment/user/appointments/*/receipt", "/appointment/user/appointments/*/cancellation-policy", "/api/payment/history")
-                                        .hasAnyRole("SUSPENDED","USER","ADMIN")
+                                        .hasAnyRole("SUSPENDED","USER")
                                 .requestMatchers(HttpMethod.PUT,"/appointment/common/cancel-appointment")
                                         .hasAnyRole("SUSPENDED","USER","DOCTOR","ADMIN")
                                 .requestMatchers("/auth/change-password","/auth/logout-all").authenticated()
@@ -92,13 +93,29 @@ public class SecurityConfig {
                                         "/admin/appointments/*/full-refund").hasAnyRole("ADMIN","ADMIN_FINANCE")
                                 .requestMatchers(HttpMethod.GET,"/admin/appointments/*/details")
                                         .hasAnyRole("ADMIN","ADMIN_SUPPORT","ADMIN_FINANCE")
-                                .requestMatchers("/admin/appointments/*/change","/admin/appointments/*/slots")
+                                .requestMatchers("/admin/bookings/**","/admin/appointments/*/change","/admin/appointments/*/slots")
                                         .hasAnyRole("ADMIN","ADMIN_SUPPORT")
                                 .requestMatchers("/admin/reports/support","/admin/support/*","/admin/reports/patients",
                                         "/admin/reports/appointments","/admin/reports/directory").hasAnyRole("ADMIN","ADMIN_SUPPORT")
                                 .requestMatchers("/actuator/**").hasRole("ADMIN")
                                 .requestMatchers("/admin/**", "/api/doctors/onboarding").hasRole("ADMIN")
-                                .requestMatchers("/user/**","/api/user/**","/api/payment/**","/appointment/user/**","/api/ratings/**").hasAnyRole("USER", "ADMIN") // both roles can access
+                                .requestMatchers("/appointment/user/appointments/*/follow-up/**", "/appointment/user/appointments/*/follow-up",
+                                    "/appointment/user/appointments/*/instructions", "/appointment/user/appointments/*/prescription",
+                                    "/appointment/user/appointments/*/prescription/**").hasRole("USER")
+                                .requestMatchers("/front-desk/team/**","/front-desk/team").hasRole("DOCTOR")
+                                .requestMatchers("/front-desk/**").hasAnyRole("DOCTOR","RECEPTIONIST")
+                                .requestMatchers("/appointment/doctor/attendance","/appointment/doctor/attendance/**").hasRole("DOCTOR")
+                                .requestMatchers("/appointment/doctor/reviews", "/appointment/doctor/reviews/**",
+                                    "/appointment/doctor/workspace/reviews").hasRole("DOCTOR")
+                                .requestMatchers(HttpMethod.POST, "/api/ratings").hasRole("USER")
+                                .requestMatchers("/appointment/doctor/earnings/**", "/appointment/doctor/earnings").hasRole("DOCTOR")
+                                .requestMatchers("/appointment/user/appointments/*/cash-receipt").hasRole("USER")
+                                .requestMatchers("/appointment/doctor/consultations/**", "/appointment/doctor/prescription-templates",
+                                    "/appointment/doctor/prescription-templates/**").hasRole("DOCTOR")
+                                .requestMatchers("/appointment/doctor/patients/**").hasRole("DOCTOR")
+                                .requestMatchers("/appointment/user/patient-identities").hasRole("USER")
+                                .requestMatchers("/appointment/user/reschedule-requests/**").hasRole("USER")
+                                .requestMatchers("/user/**","/api/user/**","/api/payment/**","/appointment/user/**","/api/ratings/**").hasRole("USER")
                                 .requestMatchers(HttpMethod.PUT, "/api/doctors/updatePersonalInfo", "/api/doctors/updateProfessionalInfo",
                                         "/api/doctors/updateEducation", "/api/doctors/updateClinicInfo").hasRole("DOCTOR")
                                 .requestMatchers("/api/doctor/**", "/api/doctors/**","/appointment/doctor/**").hasAnyRole("DOCTOR","ADMIN")

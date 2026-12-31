@@ -2,6 +2,9 @@ package com.harsh.AppointDoctor.Models;
 
 import com.harsh.AppointDoctor.Enums.Role;
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -15,7 +18,13 @@ import java.util.List;
 @AllArgsConstructor
 public class Users {
     @Id
-    @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email @jakarta.validation.constraints.Size(max=254)
+    @Column(length = 255, nullable = false)
+    @NotBlank
+    @Email
+    @Pattern(
+            regexp = "(?s).{1,254}",
+            message = "Email must be at most 254 characters"
+    )
     private String email;
     private String firstName;
     private String lastName;

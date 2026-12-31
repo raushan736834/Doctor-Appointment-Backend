@@ -12,5 +12,6 @@ public class DoctorReviewResponseDTO {
     private int rating;
     private String review;
     private LocalDateTime createdAt;
+    private String reply;
 }
 

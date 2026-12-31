@@ -17,6 +17,7 @@ import org.springframework.data.domain.*;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -27,6 +28,7 @@ public class UserAppointmentService {
     private final ApplicationEventPublisher eventPublisher;
     private final AppointmentSlotRepo slotRepo;
     private final ClinicSchedule schedule;
+    private final PatientIdentities identities;
     private final SlotLockService lockService;
     private final com.harsh.AppointDoctor.Repo.PaymentRepository payments;
 
@@ -77,7 +79,7 @@ public class UserAppointmentService {
                           boolean canCancel, boolean upcoming) {}
 
     @Transactional(readOnly = true)
-    public java.util.Optional<Receipt> receipt(java.util.UUID id, String email) {
+    public Optional<Receipt> receipt(java.util.UUID id, String email) {
         return appointmentRepo.findByAppointmentIdAndEmail(id, email).map(booking -> {
             var slot = booking.getSlot();
             var doctor = slot.getDoctor();
@@ -110,7 +112,8 @@ public class UserAppointmentService {
             var previous = appointmentRepo.findByRequestKey(key);
             if (previous.isPresent()) {
                 var saved = previous.get();
-                if (!saved.getSlot().getSlotId().equals(slotId)
+                if ((form.getPatientIdentityId()!=null&&!form.getPatientIdentityId().equals(saved.getPatientIdentityId()))
+                        || !saved.getSlot().getSlotId().equals(slotId)
                         || !java.util.Objects.equals(saved.getFullName(), form.getFullName())
                         || !java.util.Objects.equals(saved.getPatientEmail(), form.getPatientEmail())
                         || !java.util.Objects.equals(saved.getSelectedPatient(), form.getSelectedPatient())
@@ -129,6 +132,7 @@ public class UserAppointmentService {
         }
         AppointmentBooking booking = new AppointmentBooking();
         booking.setRequestKey(key);
+        booking.setPatientIdentityId(identities.resolve(userEmail,form));
         booking.setFullName(form.getFullName());
         booking.setPatientEmail(form.getPatientEmail());
         booking.setPhone(form.getPhone());
@@ -160,9 +164,51 @@ public class UserAppointmentService {
             throw new IllegalStateException("Slot lock expired");
         }
 
+        return saveReserved(slot, booking, payment, userEmail);
+    }
+
+    // Called from the follow-up transaction after locking the recommendation and validating the slot.
+    AppointmentBooking bookReturn(AppointmentBooking source, AppointmentSlot slot, FollowUp plan) {
+        String doctor = slot.getDoctor().getDoctorId();
+        String hold = "follow-up:" + java.util.UUID.randomUUID();
+        if (!lockService.lockSlot(doctor, slot.getSlotDate(), slot.getSlotTime(), hold)) {
+            throw new IllegalStateException("Slot already reserved");
+        }
+        lockService.releaseTemporaryHold(slot, hold);
+        var booking = new AppointmentBooking();
+        booking.setPatientIdentityId(source.getPatientIdentityId());
+        booking.setFullName(source.getFullName());
+        booking.setPatientEmail(source.getPatientEmail());
+        booking.setPhone(source.getPhone());
+        booking.setSelectedPatient(source.getSelectedPatient());
+        booking.setSelectedPayment(plan.fee == 0 ? "FREE" : "CASH");
+        booking.setFollowUpFee(plan.fee);
+        booking.setFollowUpFrom(plan.dueDate);
+        booking.setFollowUpUntil(plan.validUntil);
+        booking.setFollowUpReminder(slot.getSlotDate().minusDays(1));
+        return saveReserved(slot, booking, null, source.getEmail());
+    }
+
+    AppointmentBooking bookWalkIn(AppointmentSlot slot, WalkIn.Intake intake, String key) {
+        String owner=WalkIn.newOwner();
+        var form=new AppointmentBooking();
+        form.setFullName(intake.name().strip());
+        form.setPhone(intake.phone());
+        form.setSelectedPatient("WALK_IN");
+        form.setSelectedPayment("CASH");
+        form.setRequestKey(key);
+        form.setPatientIdentityId(identities.resolve(owner,form));
+        return saveReserved(slot,form,null,owner);
+    }
+
+    private AppointmentBooking saveReserved(AppointmentSlot slot, AppointmentBooking booking,
+                                            Payment payment, String userEmail) {
         slot.setStatus(SlotStatus.BOOKED);
         schedule.capacity(slot);
 
+        if (booking.getFollowUpFee() == null && payment == null) {
+            booking.setAgreedFee(slot.getDoctor().getProfessional().getConsultationFees());
+        }
         booking.setSlot(slot);
         booking.setStatus(AppointmentStatus.BOOKED);
         booking.setEmail(userEmail);
@@ -188,10 +234,7 @@ public class UserAppointmentService {
                 )
         );
 
-        lockService.releaseLock(
-                slot,
-                userEmail
-        );
+        if (booking.getFollowUpFee() == null && !WalkIn.unlinked(userEmail)) lockService.releaseLock(slot, userEmail);
 
         return savedBooking;
     }
@@ -205,32 +248,30 @@ public class UserAppointmentService {
         return CancellationPolicy.eligible(booking, clock);
     }
 
-    public List<LocalTime> getBookedSlots(String doctorId, LocalDate appointmentDate) {
+    @Transactional(readOnly = true)
+    public List<LocalTime> getBookedSlots(
+            String doctorId,
+            LocalDate appointmentDate) {
+
         List<AppointmentStatus> statuses = List.of(
                 AppointmentStatus.BOOKED,
                 AppointmentStatus.RESCHEDULED,
                 AppointmentStatus.COMPLETED
         );
 
-        List<AppointmentBooking> bookings =
-                appointmentRepo.findBySlot_Doctor_DoctorIdAndSlot_SlotDateAndStatusIn(
-                        doctorId,
-                        appointmentDate,
-                        statuses
-                );
-
-        return bookings.stream()
-                .map(b -> b.getSlot().getSlotTime())
-                .toList();
+        return appointmentRepo.findBookedTimes(
+                doctorId,
+                appointmentDate,
+                statuses
+        );
     }
-
 
     @Transactional(readOnly = true)
     public Page<UserAppointmentResponse> list(String email, AppointmentFilter filter, Pageable page) {
         var now = java.time.LocalDateTime.now(clock);
         List<AppointmentStatus> statuses = switch (filter) {
             case ALL -> List.of(AppointmentStatus.values());
-            case ACTIVE -> List.of(AppointmentStatus.BOOKED, AppointmentStatus.RESCHEDULED);
+            case ACTIVE, NO_SHOW -> List.of(AppointmentStatus.BOOKED, AppointmentStatus.RESCHEDULED);
             case PAST -> List.of(AppointmentStatus.COMPLETED, AppointmentStatus.CANCELLED);
             default -> List.of(AppointmentStatus.valueOf(filter.name()));
         };
@@ -240,7 +281,7 @@ public class UserAppointmentService {
         Pageable ordered = page.isPaged()
                 ? PageRequest.of(page.getPageNumber(), page.getPageSize(), sort)
                 : Pageable.unpaged(sort);
-        return appointmentRepo.listForPatient(email, statuses, active, filter == AppointmentFilter.PAST,
+        return appointmentRepo.listForPatient(email, statuses, active, filter == AppointmentFilter.PAST, filter == AppointmentFilter.NO_SHOW,
                 now.toLocalDate(), now.toLocalTime(), ordered);
     }
 }

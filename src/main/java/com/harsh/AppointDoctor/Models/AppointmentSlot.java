@@ -20,7 +20,8 @@ import java.util.UUID;
                 columnNames = {"doctor_id", "slot_date", "slot_time"}
         ),
         indexes = {
-                @Index(name = "idx_slot_doctor_date", columnList = "doctor_id, slot_date")
+                @Index(name = "idx_slot_doctor_date", columnList = "doctor_id, slot_date"),
+                @Index(name = "ix_slot_retention", columnList = "slot_date,doctor_id,slot_id")
         }
 
 )

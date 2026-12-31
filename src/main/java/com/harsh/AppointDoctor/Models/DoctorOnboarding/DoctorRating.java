@@ -36,7 +36,18 @@ public class DoctorRating {
     private AppointmentBooking appointment;
 
     private int rating;
+    @Column(length = 1000)
     private String review;
+    private boolean publishComment;
+    @Enumerated(EnumType.STRING) @Column(length=32, columnDefinition="varchar(32)")
+    private ReviewReply replyCode;
+    public enum Reason { HARASSMENT, SPAM, DISCRIMINATION, PRIVACY, OTHER }
+    public enum Moderation { PENDING, DISMISSED, HIDDEN }
+    @Enumerated(EnumType.STRING) @Column(length=32, columnDefinition="varchar(32)")
+    private Reason reportReason;
+    private LocalDateTime reportedAt;
+    @Enumerated(EnumType.STRING) @Column(length=32, columnDefinition="varchar(32)")
+    private Moderation moderation;
     private boolean anonymous;
     private LocalDateTime createdAt;
 }

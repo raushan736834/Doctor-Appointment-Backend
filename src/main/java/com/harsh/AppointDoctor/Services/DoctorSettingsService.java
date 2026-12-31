@@ -119,7 +119,11 @@ public class DoctorSettingsService {
         if(p==null)throw new ResponseStatusException(CONFLICT);
         var entry=p.getCatalogEntry()!=null && body.specialization().equals(p.getSpecialization())
             ?p.getCatalogEntry():catalog.requireActive(body.specialization());
-        p.setConsultationFees(body.consultationFees());
+        if (p.getConsultationFees() != body.consultationFees()) {
+            db.persist(new com.harsh.AppointDoctor.Models.FeeChange(p.getDoctor().getDoctorId(),
+                p.getConsultationFees(), body.consultationFees(), System.currentTimeMillis()));
+            p.setConsultationFees(body.consultationFees());
+        }
         p.setCurrentHospital(body.currentHospital());
         p.setLanguageKnown(body.languageKnown());
         return stage(email,"Professional",current(p),new Credentials(entry.getId(),entry.getSpecialist(),

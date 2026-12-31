@@ -19,7 +19,7 @@ public class DoctorRatingController {
 
     @PostMapping
     public ResponseEntity<?> submitRating(
-            @RequestBody RatingRequestDTO dto,
+            @jakarta.validation.Valid @RequestBody RatingRequestDTO dto,
             Authentication authentication
     ) {
         String userEmail = authentication.getName();
