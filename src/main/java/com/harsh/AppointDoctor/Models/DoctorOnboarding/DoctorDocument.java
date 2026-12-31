@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonBackReference;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.ToString;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Data
 @Entity
@@ -15,8 +17,8 @@ public class DoctorDocument {
     private String fileType;
     private String fileName;
 
-    @Lob
-    @Column(name = "file_data", columnDefinition = "LONGBLOB")
+    @JdbcTypeCode(SqlTypes.LONGVARBINARY)
+    @Column(name = "file_data", length = Integer.MAX_VALUE)
     private byte[] fileData;
 
     @ManyToOne
