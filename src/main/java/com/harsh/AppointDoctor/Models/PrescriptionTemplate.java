@@ -11,6 +11,7 @@ public class PrescriptionTemplate {
     public String doctorId;
     @Column(nullable = false, length = 80)
     public String name;
-    @Column(nullable = false, columnDefinition = "LONGTEXT")
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(nullable = false, length = Integer.MAX_VALUE)
     public String body;
 }
