@@ -1,6 +1,8 @@
 package com.harsh.AppointDoctor.Models;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(uniqueConstraints = @UniqueConstraint(name = "uq_rx_template_name", columnNames = {"doctor_id", "name"}))
